@@ -35,6 +35,7 @@ namespace Improv.Player
         {
             Member = member;
             identity.Rename(member.name);
+            identity.SetAppearance(member.age, member.female, staff: false);   // 플레이어는 늘 손님 (R-033c)
             var body = GetComponent<CharacterAbilities>();
             if (body != null && member.abilities != null) body.Apply(member.abilities);   // ⑨ (R-031c)
             Confirmed?.Invoke();

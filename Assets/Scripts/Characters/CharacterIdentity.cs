@@ -34,6 +34,8 @@ namespace Improv.Characters
 
         public int Id => id;
         public string DisplayName => displayName;
+        /// <summary>남의 눈에 보이는 겉모습 (R-033c). "50대 남자, 산장 관리인". 모르면 빈 문자열.</summary>
+        public string Appearance { get; private set; } = "";
 
         // =====================================================================
         // #3. 유니티 생명주기
@@ -63,6 +65,14 @@ namespace Improv.Characters
             if (string.IsNullOrWhiteSpace(newName) || newName == displayName) return;
             displayName = newName.Trim();
             RosterChanged?.Invoke();
+        }
+
+        /// <summary>겉모습을 정한다 (R-033c). 판이 시작할 때 시트나 메이킹 결과로 한 번 부른다.</summary>
+        public void SetAppearance(int age, bool female, bool staff)
+        {
+            // 나이는 눈대중이라 10년 단위로만 보인다. 정확한 나이는 말로 들어야 안다 (P-3).
+            string ageText = age > 0 ? $"{age / 10 * 10}대 " : "";
+            Appearance = $"{ageText}{(female ? "여자" : "남자")}, {(staff ? "산장 관리인" : "손님")}";
         }
 
         /// <summary>id로 찾는다. 없으면 null.</summary>

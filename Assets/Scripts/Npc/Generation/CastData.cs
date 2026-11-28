@@ -23,6 +23,7 @@ namespace Improv.Npc.Generation
         public string arrival;
         public readonly List<Trait> traits = new();
         public readonly List<string> beliefs = new();
+        public readonly List<string> customs = new();   // 개인 관습 (R-033a)
         public float attention;
         public Improv.Characters.AbilityScores abilities;   // 능력치와 기능 (R-031). 시트에 그대로 옮긴다
 
