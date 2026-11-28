@@ -31,6 +31,9 @@ namespace Improv.Npc
         [Header("믿는 것 (도그마, IDEAS I-9). 같은 일을 이 렌즈로 해석한다")]
         public List<string> beliefs = new();
 
+        [Header("개인 관습 (R-033a). 산장 문화와의 거리나 자기만의 관습. 0~1개가 보통")]
+        public List<string> customs = new();
+
         [Header("아는 사람과의 과거 (I-11). 이 캐릭터가 기억하는 판본이다. 진실과 다를 수 있다")]
         [TextArea(2, 6)] public List<string> pasts = new();
 

@@ -400,6 +400,14 @@ namespace Improv.UI
                             var self = new Label($"나 {brain.Relations.Get(id).Affinity(Time.time)}") { pickingMode = PickingMode.Ignore };
                             self.AddToClassList("node-dev");
                             node.Add(self);
+                            // R-033b: 마지막에 떠올린 수와 고른 수(▶). 플레이어는 볼 수 없다(P-3)
+                            if (brain.LastDeliberation.Length > 0)
+                            {
+                                var thought = new Label(brain.LastDeliberation) { pickingMode = PickingMode.Ignore };
+                                thought.AddToClassList("node-dev");
+                                thought.AddToClassList("node-dev--thought");
+                                node.Add(thought);
+                            }
                         }
                 }
                 int captured = id;

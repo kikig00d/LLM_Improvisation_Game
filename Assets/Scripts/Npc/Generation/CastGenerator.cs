@@ -225,6 +225,9 @@ namespace Improv.Npc.Generation
                     if (m.beliefs.Count >= tables.beliefsPerCharacter) break;
                     m.beliefs.Add(belief);
                 }
+                // R-033a: 관습은 없는 사람이 더 흔하다. 있으면 하나만 (O-020 [가정]).
+                if (tables.customs.Count > 0 && rng.NextDouble() < tables.customChance)
+                    m.customs.Add(tables.customs[rng.Next(tables.customs.Count)]);
 
                 // 평소 집중도(T-5)는 특성에서 나온다. 예민하고 의심 많으면 높고, 무심하면 낮다.
                 float attention = 0.3f;
@@ -360,6 +363,7 @@ namespace Improv.Npc.Generation
             sheet.baselineAttention = m.attention;
             if (m.abilities != null) sheet.abilities = m.abilities.Clone();
             sheet.beliefs.AddRange(m.beliefs);
+            sheet.customs.AddRange(m.customs);
             AddPasts(sheet, m, includePlayer);
             return sheet;
         }

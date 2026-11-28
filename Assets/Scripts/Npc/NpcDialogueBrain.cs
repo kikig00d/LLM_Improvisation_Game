@@ -60,6 +60,12 @@ namespace Improv.Npc
         [Tooltip("NPC 한 번 말의 최대 칸 수(단어 + 조사 + 부호). O-019")]
         [SerializeField] int boundMaxWords = 12;
 
+        [Header("대화 (R-033, O-020 [가정])")]
+        [Tooltip("산장의 문화. Assets/Data/Culture/LodgeCulture.asset. 비면 문화 없이 말한다")]
+        [SerializeField] SocialCulture culture;
+        [Tooltip("내가 물은 말을 같은 말로 볼 단어 겹침(자카드). O-020")]
+        [SerializeField] float sameQuestionOverlap = 0.5f;
+
         // =====================================================================
         // #2. 상태
         // =====================================================================
@@ -109,13 +115,21 @@ namespace Improv.Npc
         // "이름: " 모양의 앞머리를 찾는 패턴. Clean()에서 쓴다.
         static readonly Regex NamePrefix = new(@"^\s*[^\s:：]{1,10}\s*[:：]\s*");
         // 일본 가나(3040~30FF)와 한자(4E00~9FFF). qwen3이 가끔 섞어 쓴다("막ってる", "빈肚子"). 한국어 게임이라 그런 대사는 버린다.
-        static readonly Regex ForeignScript = new(@"[\u3040-\u30FF\u4E00-\u9FFF]");
+        // 답 JSON의 "options": [...], "pick": n 칸. 기억에 넣기 전에 지운다 (R-033b).
+        static readonly Regex OptionsField = new(@"""options""\s*:\s*\[[^\]]*\]\s*,?\s*|""pick""\s*:\s*-?\d+\s*,?\s*");
+        static readonly Regex ForeignScript =new(@"[\u3040-\u30FF\u4E00-\u9FFF]");
 
         // 내가 최근에 한 말. 같은 말을 그대로 되풀이하면 버린다 (T-4 시험에서 같은 문장을 세 번 말했다).
         readonly List<string> recentLines = new();
         const int RecentLineCount = 4;
 
+        // R-033d: 내가 최근에 물은 말과 물은 횟수. 대답을 들었는지는 LLM이 대화 기록으로 판단한다.
+        class AskedQuestion { public string line; public HashSet<string> words; public int count; public float time; }
+        readonly List<AskedQuestion> asked = new();
+
         public bool IsBusy => busy;
+        /// <summary>마지막 답에서 떠올린 수와 고른 수 (R-033b). 관계도 창 개발자 보기가 읽는다.</summary>
+        public string LastDeliberation { get; private set; } = "";
 
         /// <summary>
         /// 지금 내 눈에 보이는 사람들의 이름 (R-011, P-3). 눈이 본 것만 LLM에 넘긴다.
@@ -133,6 +147,25 @@ namespace Improv.Npc
             }
             return names;
         }
+        // R-033c: 프롬프트용. 이름 뒤에 겉모습과, 과거로 얽힌 사이가 아니면 "처음 보는 사람"을 붙인다.
+        List<string> VisiblePeople()
+        {
+            var people = new List<string>();
+            if (vision == null) return people;
+            vision.CollectVisible(seenBuffer);
+            foreach (var target in seenBuffer)
+            {
+                var other = target.GetComponent<Speaker>();
+                if (other == null) continue;
+                var who = target.GetComponent<CharacterIdentity>();
+                var notes = new List<string>();
+                if (who != null && who.Appearance.Length > 0) notes.Add(who.Appearance);
+                if (who != null && relations != null && !relations.Has(who.Id)) notes.Add("처음 보는 사람");
+                people.Add(notes.Count > 0 ? $"{other.DisplayName}({string.Join(", ", notes)})" : other.DisplayName);
+            }
+            return people;
+        }
+
         public int ShortTermCount => shortTerm.Count;
         public RelationBook Relations => relations;   // 나중에 관계도 창(T-9)이 읽는다
         public IReadOnlyList<string> LongTerm => longTerm;
@@ -158,6 +191,7 @@ namespace Improv.Npc
             if (llm == null) { Debug.LogError($"[NpcDialogueBrain] '{name}'의 LLM 설정이 비어 있습니다.", this); enabled = false; return; }
 
             speaker.SetDisplayName(sheet.displayName);   // 시트의 이름은 "처음 이름". 그 뒤로는 신원(CharacterIdentity)이 이름의 주인이다
+            ApplyAppearance();
             client = llm.CreateClient();
             if (attention != null) attention.Init(sheet.baselineAttention);
 
@@ -177,7 +211,18 @@ namespace Improv.Npc
             if (newSheet == null) return;
             sheet = newSheet;
             speaker.SetDisplayName(sheet.displayName);
+            ApplyAppearance();
             if (attention != null) attention.Init(sheet.baselineAttention);
+        }
+
+        // R-033c: 시트 소개 글("54세 남자. 직업은 산장 관리인…")에서 겉모습을 읽는다. 생성 시트와 손으로 쓴 시트가 같은 꼴이다.
+        void ApplyAppearance()
+        {
+            var identity = GetComponent<CharacterIdentity>();
+            if (identity == null) return;
+            string profile = sheet.publicProfile ?? "";
+            var age = Regex.Match(profile, @"(\d+)세");
+            identity.SetAppearance(age.Success ? int.Parse(age.Groups[1].Value) : 0, profile.Contains("여자"), profile.Contains("관리인"));
         }
 
         public NpcCharacterSheet Sheet => sheet;
@@ -379,7 +424,7 @@ namespace Improv.Npc
                     string attentionLevel = attention != null ? attention.LevelName : "보통";
                     if (vitals != null) vitals.DescribeFeelings(feelings); else feelings.Clear();
                     string actionContext = actions != null ? actions.DescribeForPrompt() : null;
-                    var messages = new List<ChatMessage> { ChatMessage.System(NpcPrompt.BuildSystem(sheet, speaker.DisplayName, room, VisibleNames(), longTerm, attentionValue, attentionLevel, feelings, actionContext, DescribeRelations(), abilities != null ? abilities.Describe() : null, Bound)) };
+                    var messages = new List<ChatMessage> { ChatMessage.System(NpcPrompt.BuildSystem(sheet, speaker.DisplayName, room, VisiblePeople(), longTerm, attentionValue, attentionLevel, feelings, actionContext, DescribeRelations(), abilities != null ? abilities.Describe() : null, Bound, culture != null ? culture.Describe() : null, DescribeAsked())) };
                     // T-5: 집중도가 낮으면 최근 몇 줄만 떠올린다. 들은 말 자체는 단기 기억에 그대로 있다(흐려지지 않음).
                     int lines = attention != null ? attention.HistoryLines(shortTerm.Count) : shortTerm.Count;
                     for (int i = shortTerm.Count - lines; i < shortTerm.Count; i++) messages.Add(shortTerm[i].message);
@@ -417,7 +462,8 @@ namespace Improv.Npc
                     if (!enabled) return;   // 답을 기다리는 사이 죽었다 (R-022)
 
                     // 모델이 쓴 JSON을 그대로 기억에 넣는다. 다음 답도 같은 형식을 따라 하게 된다.
-                    shortTerm.Add((ChatMessage.Assistant(reply.Text), Time.time));
+                    // R-033b: 떠올린 수는 기억에서 뺀다. M16 시험에서 옛 답의 선택지를 매번 그대로 베꼈다(박건우 "말할까/무시/…").
+                    shortTerm.Add((ChatMessage.Assistant(OptionsField.Replace(reply.Text, "")), Time.time));
                     ActOn(ParseDecision(reply.Text), heardSpeech);
                 }
             }
@@ -464,6 +510,8 @@ namespace Improv.Npc
             public RelationChange[] relation;   // 달라진 마음들 (I-12). 대부분 비어 있다
             public string meaning;   // 묶은 답의 속뜻 (R-032c). 남에게 안 들린다
             public string[] words;   // 묶은 답의 말. 사전 단어·조사·부호·이름만
+            public string[] options; // 떠올린 수 2~4개 (R-033b). LLM이 스스로 정한다
+            public int pick;         // 고른 수의 번호(1부터). 0이면 안 적은 것
         }
 
         [Serializable]
@@ -499,6 +547,16 @@ namespace Improv.Npc
 
         void ActOn(NpcDecision decision, bool heardSpeech)
         {
+            // R-033b: 떠올린 수와 고른 수. 코드는 기록만 한다. 실제로 무엇을 하는지는 아래 말·행동 칸이 정한다.
+            if (decision.options != null && decision.options.Length > 0)
+            {
+                var sb = new StringBuilder();
+                for (int i = 0; i < decision.options.Length; i++)
+                    sb.Append(i > 0 ? " " : "").Append(i + 1 == decision.pick ? "▶" : "").Append($"{i + 1}) {decision.options[i]}");
+                LastDeliberation = sb.ToString();
+                Debug.Log($"[NPC {speaker.DisplayName}] 떠올린 수: {LastDeliberation}", this);
+            }
+
             // 집중도 (T-5). LLM이 이 캐릭터가 지금 일을 얼마나 신경 쓰는지 골랐다. 다음 판단의 노력이 여기에 따라 달라진다.
             if (attention != null && decision.attention >= 0f)
             {
@@ -542,11 +600,45 @@ namespace Improv.Npc
 
             // 품질 거르개: 반응을 고르는 게 아니라 깨진 답을 버리는 것이다. 버린 답은 콘솔에 남긴다.
             if (ForeignScript.IsMatch(line)) { Debug.LogWarning($"[NPC {speaker.DisplayName}] 한국어가 아닌 글자가 섞여 버림: {line}", this); return; }
-            if (recentLines.Contains(line)) { Debug.Log($"[NPC {speaker.DisplayName}] 방금 한 말을 되풀이해 버림: {line}", this); return; }
+            if (recentLines.Contains(line))
+            {
+                Debug.Log($"[NPC {speaker.DisplayName}] 방금 한 말을 되풀이해 버림: {line}", this);
+                // M16 시험: 버린 줄을 모르니 같은 답을 세 번 더 냈다. 말하려다 그만둔 것도 내가 한 일이라 기억에 남긴다.
+                shortTerm.Add((ChatMessage.User($"(속생각) '{line}'라고 또 말하려다 그만뒀다. 이미 한 말이다"), Time.time));
+                return;
+            }
 
             recentLines.Add(line);
             if (recentLines.Count > RecentLineCount) recentLines.RemoveAt(0);
+            if (line.Contains("?")) RememberAsked(line);
             speaker.Say(line, chainDepth: replyChainDepth);
+        }
+
+        // R-033d: 물은 말을 센다. 단어가 절반 넘게 겹치면 같은 질문을 또 한 것으로 본다(O-020).
+        void RememberAsked(string line)
+        {
+            var words = new HashSet<string>(line.Replace("?", " ").Split(' ', StringSplitOptions.RemoveEmptyEntries));
+            var same = asked.Find(q => Overlap(q.words, words) >= sameQuestionOverlap);
+            if (same != null) { same.count++; same.line = line; same.words = words; same.time = Time.time; return; }
+            asked.Add(new AskedQuestion { line = line, words = words, count = 1, time = Time.time });
+        }
+
+        static float Overlap(HashSet<string> a, HashSet<string> b)
+        {
+            int both = 0;
+            foreach (string w in a) if (b.Contains(w)) both++;
+            int union = a.Count + b.Count - both;
+            return union == 0 ? 0f : both / (float)union;
+        }
+
+        // 단기 기억과 같이 잊는다. 잊은 질문은 다시 물어도 처음 묻는 것이다.
+        string DescribeAsked()
+        {
+            asked.RemoveAll(q => Time.time - q.time > shortTermSeconds);
+            if (asked.Count == 0) return null;
+            var parts = new List<string>();
+            foreach (var q in asked) parts.Add(q.count > 1 ? $"'{q.line}'({q.count}번 물음)" : $"'{q.line}'");
+            return string.Join(", ", parts);
         }
 
         void ApplyRelation(RelationChange change)
@@ -598,6 +690,8 @@ namespace Improv.Npc
             allowed.AddRange(grammar.Names);
             var sb = new StringBuilder();
             sb.Append("{\"type\":\"object\",\"properties\":{");
+            // R-033b: 떠올린 수를 맨 앞에. 서버는 칸 순서대로 쓰게 하므로 먼저 수를 떠올리고 고른 뒤 말을 정한다.
+            sb.Append("\"options\":{\"type\":\"array\",\"minItems\":2,\"maxItems\":4,\"items\":{\"type\":\"string\"}},\"pick\":{\"type\":\"integer\"},");
             sb.Append("\"look_at\":{\"type\":\"string\"},\"meaning\":{\"type\":\"string\"},");
             sb.Append("\"words\":{\"type\":\"array\",\"maxItems\":").Append(boundMaxWords).Append(",\"items\":{\"type\":\"string\",\"enum\":[");
             for (int i = 0; i < allowed.Count; i++)
@@ -606,7 +700,7 @@ namespace Improv.Npc
             sb.Append("\"remember\":{\"type\":\"string\"},\"attention\":{\"type\":\"number\"},\"action\":{\"type\":\"string\"},\"target\":{\"type\":\"string\"},");
             sb.Append("\"relation\":{\"type\":\"array\",\"items\":{\"type\":\"object\",\"properties\":{\"who\":{\"type\":\"string\"},\"kind\":{\"type\":\"string\"},\"why\":{\"type\":\"string\"},\"value\":{\"type\":\"integer\"},\"cancels\":{\"type\":\"string\"}},");
             sb.Append("\"required\":[\"who\",\"kind\",\"why\",\"value\",\"cancels\"]}}},");
-            sb.Append("\"required\":[\"look_at\",\"meaning\",\"words\",\"remember\",\"attention\",\"action\",\"target\",\"relation\"]}");
+            sb.Append("\"required\":[\"options\",\"pick\",\"look_at\",\"meaning\",\"words\",\"remember\",\"attention\",\"action\",\"target\",\"relation\"]}");
             return sb.ToString();
         }
 

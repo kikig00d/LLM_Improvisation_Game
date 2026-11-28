@@ -170,6 +170,8 @@ namespace Improv.UI
             foreach (string t in tokens)
             {
                 if (IsPunctuation(t) && result.Count > 0 && IsPunctuation(result[result.Count - 1])) continue;
+                // M16 시험: NPC가 남은 칸을 "이 이 이 이"로 채웠다. 바로 앞과 같은 단어는 버린다.
+                if (result.Count > 0 && result[result.Count - 1] == t) continue;
                 if (IsParticle(t))
                 {
                     if (result.Count == 0) continue;

@@ -67,6 +67,8 @@
 .node--self { background-color: rgb(40, 70, 100); }
 .node--picked { border-color: rgb(255, 225, 120); border-width: 4px; }
 .node-dev { color: rgb(255, 190, 90); font-size: 13px; }
+/* 떠올린 수 (R-033b). 칸 아래로 넓게 펼쳐 줄바꿈한다 */
+.node > .node-dev--thought { position: absolute; top: 100%; width: 220px; left: -60px; white-space: normal; font-size: 11px; background-color: rgba(20, 22, 30, 0.85); padding: 2px 4px; }
 
 /* 화살표 위 글자. 기준점을 가운데로 옮겨 C#에서 가운데 좌표만 넣으면 되게 한다 */
 .arrow-label {

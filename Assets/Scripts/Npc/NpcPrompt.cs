@@ -12,7 +12,7 @@ namespace Improv.Npc
         public static string BuildSystem(NpcCharacterSheet sheet, string myName, string roomName, IReadOnlyList<string> visibleNames, IReadOnlyList<string> longTermNotes,
                                          float attention = 0.5f, string attentionLevel = "보통", IReadOnlyList<string> feelings = null,
                                          string actionContext = null, string relationText = null, string abilityText = null,
-                                         bool grammarBound = false)
+                                         bool grammarBound = false, string cultureText = null, string askedText = null)
         {
             var sb = new StringBuilder();
             // 이름은 시트가 아니라 지금 이름을 쓴다. 개명하면 바뀐다 (F-17). 시트의 이름은 처음 이름일 뿐이다.
@@ -26,6 +26,26 @@ namespace Improv.Npc
             if (feelings != null && feelings.Count > 0)
                 sb.AppendLine($"지금 몸 상태: {string.Join(", ", feelings)}. 이 느낌이 말과 기분에 자연스럽게 묻어난다.");
             sb.AppendLine();
+
+            // R-033: 문화는 규칙이 아니라 환경이다. "인사하면 인사해야 한다"가 아니라 "여기선 보통 그렇다".
+            // 지킬지 어길지는 캐릭터가 고른다. 그래서 대화 지침을 따로 두지 않고 이 문화와 떠올린 수(R-033b)로 대신한다.
+            if (!string.IsNullOrWhiteSpace(cultureText))
+            {
+                sb.AppendLine("이 산장의 문화:");
+                sb.Append(cultureText);
+                // R-033a: 문화와의 거리, 자기만의 관습. 없으면 이 문화를 보통 사람만큼 알고 따른다.
+                sb.AppendLine(sheet.customs != null && sheet.customs.Count > 0
+                    ? $"너의 관습: {string.Join(" / ", sheet.customs)}"
+                    : "너는 이 문화를 보통 사람만큼 알고 따른다.");
+                sb.AppendLine("남이 이 문화를 어기거나 낯선 관습을 보이면, 당황할지 넘어갈지 따질지도 네 성격대로 고른다.");
+                sb.AppendLine();
+            }
+            // R-033d: 내가 물은 말. 대답을 들었는지는 아래 대화 기록을 보고 스스로 판단한다.
+            if (!string.IsNullOrEmpty(askedText))
+            {
+                sb.AppendLine($"네가 최근에 물은 말: {askedText}. 대답을 들었는지, 또 물을지, 접을지, 다르게 물을지는 네가 고른다.");
+                sb.AppendLine();
+            }
 
             // R-016d: 장기 기억. NPC가 집중해서 기억하기로 고른 것만 여기에 남는다.
             if (longTermNotes.Count > 0)
@@ -96,6 +116,9 @@ namespace Improv.Npc
             // T-4: 여러 명이 함께 있다. 남이 이미 대답했으면 같은 말을 되풀이하지 않게 한다.
             sb.AppendLine("- 주변에 여러 사람이 있다. 남이 이미 대답한 말에 같은 대답을 되풀이하지 않는다. 끼어들지, 맞장구칠지, 조용히 있을지 고른다.");
             sb.AppendLine("- 들은 말에 어떻게 반응할지는 네 성격과 기분대로 직접 고른다. 말한 사람을 돌아볼지, 대답할지, 무시할지 모두 너의 선택이다.");
+            // R-033b: 심즈처럼 선택지 1..n. 선택지 자체도 LLM이 떠올린다. 코드는 수를 정하지 않는다.
+            sb.AppendLine("- 반응하기 전에 지금 네가 할 법한 수(말, 행동, 가만히 있기)를 2~4개 떠올려 options에 짧게 적는다. 문화대로 하는 흔한 수만이 아니라 네 성격·기분·관계·관습이라면 할 법한 수도 넣는다.");
+            sb.AppendLine("  그중 네가 정말 할 것의 번호(1부터)를 pick에 적고, 고른 수대로 말과 행동을 쓴다.");
             sb.AppendLine("- 대사는 한두 문장. 이름표, 설명, 괄호, 따옴표, 이모지, 속마음을 쓰지 않는다.");
             // T-4 시험에서 일본어가 섞이고("막ってる"), 같은 말을 되풀이했다.
             sb.AppendLine("- 한국어로만 말한다.");
@@ -125,12 +148,16 @@ namespace Improv.Npc
                 sb.AppendLine("말은 산장의 허용 단어로만 한다. 먼저 meaning에 하고 싶은 말의 속뜻을 자유롭게 적고(남에게 안 들린다),");
                 sb.AppendLine("words에 그 뜻을 허용 단어 목록으로 옮긴다. 조사는 ~을, ~에처럼 물결을 붙여 단어 바로 뒤에 하나만 쓴다. 동사는 기본형(가다, 있다)이다.");
                 sb.AppendLine("말하지 않으면 meaning과 words를 비운다. words는 짧게(열두 칸 안).");
+                // M16 시험: 서미라가 meaning에 고른 수의 이름("처음 보는 사람에게 인사하고 이름 묻기")을 그대로 적었다.
+                sb.AppendLine("options는 할 일의 짧은 이름이고, meaning은 그 수를 고른 네가 실제로 할 말을 입말 그대로 적은 것이다(예: \"처음 보네요. 누구세요?\").");
                 sb.AppendLine("  보기: meaning \"나는 어젯밤 내 방에서 잤어\" → words [\"나\", \"~는\", \"어젯밤\", \"개인실\", \"~에서\", \"자다\", \".\"]");
                 sb.AppendLine("        meaning \"창고 열쇠가 없어졌어\" → words [\"창고\", \"열쇠\", \"~가\", \"없다\", \"!\"]");
+                // M16 계기: "왔는가"를 오다 대신 가다로 옮겼다. 오다/가다 짝을 보기로 보여 준다.
+                sb.AppendLine("        meaning \"여기 왜 왔어?\" → words [\"너\", \"~는\", \"왜\", \"산장\", \"~에\", \"오다\", \"?\"]  (이리 오면 오다, 저리 가면 가다)");
                 sb.AppendLine("들은 말 아래의 [사전 메모]는 말이 아니라 그 단어들의 뜻풀이다. '이상한 말'이라고 적혀 있으면 말한 사람이 헛말했을 수 있으니 가까운 뜻 후보와 맥락으로 짐작한다.");
             }
             sb.AppendLine("반드시 아래 JSON 한 개로만 답한다:");
-            sb.AppendLine("{\"look_at\": \"돌아볼 사람 이름. 돌아보지 않으면 빈 문자열\", " + (grammarBound
+            sb.AppendLine("{\"options\": [\"떠올린 수\", …], \"pick\": 고른 번호, \"look_at\": \"돌아볼 사람 이름. 돌아보지 않으면 빈 문자열\", " + (grammarBound
                 ? "\"meaning\": \"하고 싶은 말의 속뜻\", \"words\": [허용 단어들], "
                 : "\"say\": \"할 말. 말하지 않으면 빈 문자열\", ") + "\"remember\": \"꼭 기억할 짧은 메모. 없으면 빈 문자열\", \"attention\": 0~1 숫자, \"action\": \"가기/줍기/내려놓기/먹기/자기/없음 중 하나\", \"target\": \"행동의 대상 이름. 없으면 빈 문자열\", \"relation\": []}");
             sb.AppendLine("relation의 한 칸 모양: {\"who\": \"사람 이름 또는 나\", \"kind\": \"호감 또는 애정\", \"why\": \"방금 일어난 일\", \"value\": 숫자, \"cancels\": \"풀어 주는 앞 까닭 또는 빈 문자열\"}");

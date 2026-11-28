@@ -24,6 +24,10 @@ namespace Improv.Npc.Generation
         public List<string> beliefs = new();
         [Tooltip("한 사람에게 붙이는 믿음 수")]
         public int beliefsPerCharacter = 2;
+        [Tooltip("개인 관습 (R-033a). 산장 문화(SocialCulture)와의 거리나 자기만의 관습. 한 사람에 0~1개")]
+        public List<string> customs = new();
+        [Tooltip("관습을 하나 가질 확률. O-020 [가정] 반반")]
+        [Range(0f, 1f)] public float customChance = 0.5f;
         public List<PastKind> heavyPasts = new();   // 김전일식 극단적 갈등 (GDD 3장 4번)
         public List<PastKind> lightPasts = new();   // 가벼운 인연
         [Tooltip("능력치·기능 규칙 (R-031). 배경의 보정과 기능 이름은 이 규칙의 목록을 따른다")]

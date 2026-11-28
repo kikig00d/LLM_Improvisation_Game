@@ -5250,6 +5250,8 @@ MonoBehaviour:
   grammarBound: 1
   boundMinTokens: 320
   boundMaxWords: 12
+  culture: {fileID: 11400000, guid: d3e2460eed736874fabf877df402240a, type: 2}
+  sameQuestionOverlap: 0.5
 --- !u!114 &285436538
 MonoBehaviour:
   m_ObjectHideFlags: 0
@@ -35100,6 +35102,8 @@ MonoBehaviour:
   grammarBound: 1
   boundMinTokens: 320
   boundMaxWords: 12
+  culture: {fileID: 11400000, guid: d3e2460eed736874fabf877df402240a, type: 2}
+  sameQuestionOverlap: 0.5
 --- !u!114 &1235027955
 MonoBehaviour:
   m_ObjectHideFlags: 0
@@ -46454,6 +46458,8 @@ MonoBehaviour:
   grammarBound: 1
   boundMinTokens: 320
   boundMaxWords: 12
+  culture: {fileID: 11400000, guid: d3e2460eed736874fabf877df402240a, type: 2}
+  sameQuestionOverlap: 0.5
 --- !u!114 &1931264162
 MonoBehaviour:
   m_ObjectHideFlags: 0
