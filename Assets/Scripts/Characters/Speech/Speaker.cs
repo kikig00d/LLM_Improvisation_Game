@@ -77,7 +77,11 @@ namespace Improv.Characters.Speech
         {
             // 가드 절: 빈 말은 퍼뜨리지 않는다.
             if (string.IsNullOrWhiteSpace(text)) return;
-            SpeechSystem.Broadcast(new SpeechEvent(this, text.Trim(), MouthPosition, volume, Time.time, chainDepth));
+            // R-034: 말하는 순간 내 눈이 누구를 보고 있었는지 함께 퍼뜨린다. 눈이 없으면(시험용 몸) 시선도 없다.
+            var eyes = GetComponent<Sight.Vision>();
+            var gazeTarget = eyes != null ? eyes.GazeTarget() : null;
+            SpeechSystem.Broadcast(new SpeechEvent(this, text.Trim(), MouthPosition, volume, Time.time, chainDepth,
+                gazeTarget, eyes != null && gazeTarget == null && eyes.LooksDown, eyes != null && eyes.Sidelong));
         }
     }
 }

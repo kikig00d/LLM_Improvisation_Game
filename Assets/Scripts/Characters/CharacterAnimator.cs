@@ -69,7 +69,8 @@ namespace Improv.Characters
             //  - 둘 다 없으면 마지막 방향을 유지한다.
             //  - 단, 눈(Vision)이 바라볼 곳을 받고 있으면(플레이어의 마우스) 몸은 시선 쪽을 본다 (R-003).
             //    좀보이드처럼 뒷걸음질도 할 수 있다. 시선이 거의 수직일 때는 흔들리지 않게 그대로 둔다.
-            if (vision != null && vision.HasLookTarget)
+            //    곁눈(R-034b 흘끔)은 몸을 두고 눈만 돌리는 것이라 몸이 따라 돌지 않는다.
+            if (vision != null && vision.HasLookTarget && !vision.Sidelong)
             {
                 float gazeX = vision.GazeDirection.x;
                 if (Mathf.Abs(gazeX) > 0.15f) SetFacing(gazeX > 0f);

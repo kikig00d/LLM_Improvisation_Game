@@ -24,6 +24,9 @@ namespace Improv.UI
         [SerializeField] Improv.Characters.Sight.Vision viewer;
         [SerializeField] float baseDuration = 2.5f;       // 말풍선이 떠 있는 기본 시간 (초)
         [SerializeField] float perCharDuration = 0.12f;   // 글자 하나당 더 떠 있는 시간. 긴 말은 오래 읽게
+        [Tooltip("이 사람(보통 플레이어)을 지금 보고 있는 사람 머리 위에 눈 표시를 띄운다 (R-034a). 비우면 띄우지 않는다.")]
+        [SerializeField] Improv.Characters.Sight.GazeAwareness watched;
+        [SerializeField] string gazeMarkText = "◉";
 
         // =====================================================================
         // #2. 상태
@@ -40,6 +43,8 @@ namespace Improv.UI
         VisualElement layer;
         readonly Dictionary<Speaker, Bubble> bubbles = new();
         readonly List<Speaker> removeBuffer = new();
+        // R-034a: 눈 표시. 판정은 GazeAwareness가 하고 여기는 보여주기만 한다 (P-2). 몇 명 안 되니 라벨을 모아 두고 돌려 쓴다.
+        readonly List<Label> gazeMarks = new();
 
         // =====================================================================
         // #3. 유니티 생명주기
@@ -56,6 +61,7 @@ namespace Improv.UI
             layer = document.rootVisualElement.Q("bubble-layer");
             if (layer == null) Debug.LogError("[SpeechBubbleOverlay] UXML에서 bubble-layer를 찾지 못했습니다.", this);
             bubbles.Clear();   // UIDocument가 화면을 새로 만들었으므로 예전 말풍선은 버린다
+            gazeMarks.Clear();
             // 플레이어 귀가 있으면 그 귀에 들린 말만, 없으면 모든 말을 받는다.
             if (listener != null) listener.Heard += OnSpoken;
             else SpeechSystem.Spoken += OnSpoken;
@@ -106,6 +112,32 @@ namespace Improv.UI
                 bubble.Label.style.top = p.y;
             }
             foreach (var dead in removeBuffer) bubbles.Remove(dead);
+            UpdateGazeMarks();
+        }
+
+        void UpdateGazeMarks()
+        {
+            int used = 0;
+            if (watched != null)
+                foreach (var watcher in watched.Watchers)
+                {
+                    var who = watcher != null ? watcher.GetComponent<Speaker>() : null;
+                    if (who == null) continue;
+                    if (used == gazeMarks.Count)
+                    {
+                        var mark = new Label(gazeMarkText) { pickingMode = PickingMode.Ignore };
+                        mark.AddToClassList("gaze-mark");
+                        layer.Add(mark);
+                        gazeMarks.Add(mark);
+                    }
+                    var label = gazeMarks[used++];
+                    // 기준점은 말풍선과 같지만 USS(.gaze-mark)에서 얼굴 쪽으로 내려 둔다. 생각 중 "..."에 가려지지 않게 하려고.
+                    Vector2 p = RuntimePanelUtils.CameraTransformWorldToPanel(layer.panel, who.BubbleAnchor, worldCamera);
+                    label.style.left = p.x;
+                    label.style.top = p.y;
+                    label.style.display = DisplayStyle.Flex;
+                }
+            for (int i = used; i < gazeMarks.Count; i++) gazeMarks[i].style.display = DisplayStyle.None;
         }
 
         bool CanSee(Speaker speaker)

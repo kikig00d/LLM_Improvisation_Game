@@ -3114,6 +3114,8 @@ MonoBehaviour:
   viewer: {fileID: 1577261662}
   baseDuration: 2.5
   perCharDuration: 0.12
+  watched: {fileID: 1577261674}
+  gazeMarkText: "\u25C9"
 --- !u!114 &161543854
 MonoBehaviour:
   m_ObjectHideFlags: 0
@@ -5181,6 +5183,7 @@ GameObject:
   - component: {fileID: 285436552}
   - component: {fileID: 285436551}
   - component: {fileID: 285436553}
+  - component: {fileID: 285436554}
   m_Layer: 9
   m_Name: Npc_SeoMira
   m_TagString: Untagged
@@ -5222,6 +5225,7 @@ MonoBehaviour:
   zoomDistanceMultiplier: 1.5
   zoomFovMultiplier: 0.5
   minOccluderHeight: 0.5
+  contactAngle: 15
 --- !u!114 &285436537
 MonoBehaviour:
   m_ObjectHideFlags: 0
@@ -5252,6 +5256,9 @@ MonoBehaviour:
   boundMaxWords: 12
   culture: {fileID: 11400000, guid: d3e2460eed736874fabf877df402240a, type: 2}
   sameQuestionOverlap: 0.5
+  meetGazeSeconds: 3
+  glanceGazeSeconds: 1
+  downGazeSeconds: 3
 --- !u!114 &285436538
 MonoBehaviour:
   m_ObjectHideFlags: 0
@@ -5574,6 +5581,21 @@ MonoBehaviour:
     values: 0a0000000a0000000a0000000a0000000a0000000a0000000a000000
     skills: []
   modifiers: []
+--- !u!114 &285436554
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 285436534}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 8efaa0d169af73547af38c931bfecd05, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Assembly-CSharp::Improv.Characters.Sight.GazeAwareness
+  checkInterval: 0.2
+  recentSeconds: 10
+  glanceSeconds: 1.5
 --- !u!1 &288491801
 GameObject:
   m_ObjectHideFlags: 0
@@ -35033,6 +35055,7 @@ GameObject:
   - component: {fileID: 1235027969}
   - component: {fileID: 1235027968}
   - component: {fileID: 1235027970}
+  - component: {fileID: 1235027971}
   m_Layer: 9
   m_Name: Npc_ParkGunwoo
   m_TagString: Untagged
@@ -35074,6 +35097,7 @@ MonoBehaviour:
   zoomDistanceMultiplier: 1.5
   zoomFovMultiplier: 0.5
   minOccluderHeight: 0.5
+  contactAngle: 15
 --- !u!114 &1235027954
 MonoBehaviour:
   m_ObjectHideFlags: 0
@@ -35104,6 +35128,9 @@ MonoBehaviour:
   boundMaxWords: 12
   culture: {fileID: 11400000, guid: d3e2460eed736874fabf877df402240a, type: 2}
   sameQuestionOverlap: 0.5
+  meetGazeSeconds: 3
+  glanceGazeSeconds: 1
+  downGazeSeconds: 3
 --- !u!114 &1235027955
 MonoBehaviour:
   m_ObjectHideFlags: 0
@@ -35426,6 +35453,21 @@ MonoBehaviour:
     values: 0a0000000a0000000a0000000a0000000a0000000a0000000a000000
     skills: []
   modifiers: []
+--- !u!114 &1235027971
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 1235027951}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 8efaa0d169af73547af38c931bfecd05, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Assembly-CSharp::Improv.Characters.Sight.GazeAwareness
+  checkInterval: 0.2
+  recentSeconds: 10
+  glanceSeconds: 1.5
 --- !u!1 &1246059759
 GameObject:
   m_ObjectHideFlags: 0
@@ -40345,6 +40387,7 @@ GameObject:
   - component: {fileID: 1577261670}
   - component: {fileID: 1577261672}
   - component: {fileID: 1577261673}
+  - component: {fileID: 1577261674}
   m_Layer: 9
   m_Name: Player
   m_TagString: Untagged
@@ -40635,6 +40678,7 @@ MonoBehaviour:
   zoomDistanceMultiplier: 1.5
   zoomFovMultiplier: 0.5
   minOccluderHeight: 0.5
+  contactAngle: 15
 --- !u!114 &1577261663
 MonoBehaviour:
   m_ObjectHideFlags: 0
@@ -40806,6 +40850,21 @@ MonoBehaviour:
     values: 0a0000000a0000000a0000000a0000000a0000000a0000000a000000
     skills: []
   modifiers: []
+--- !u!114 &1577261674
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 1577261648}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 8efaa0d169af73547af38c931bfecd05, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Assembly-CSharp::Improv.Characters.Sight.GazeAwareness
+  checkInterval: 0.2
+  recentSeconds: 10
+  glanceSeconds: 1.5
 --- !u!1 &1578874500
 GameObject:
   m_ObjectHideFlags: 0
@@ -46423,6 +46482,7 @@ GameObject:
   - component: {fileID: 1931264178}
   - component: {fileID: 1931264177}
   - component: {fileID: 1931264179}
+  - component: {fileID: 1931264180}
   m_Layer: 9
   m_Name: Npc_HanDoyun
   m_TagString: Untagged
@@ -46460,6 +46520,9 @@ MonoBehaviour:
   boundMaxWords: 12
   culture: {fileID: 11400000, guid: d3e2460eed736874fabf877df402240a, type: 2}
   sameQuestionOverlap: 0.5
+  meetGazeSeconds: 3
+  glanceGazeSeconds: 1
+  downGazeSeconds: 3
 --- !u!114 &1931264162
 MonoBehaviour:
   m_ObjectHideFlags: 0
@@ -46687,6 +46750,7 @@ MonoBehaviour:
   zoomDistanceMultiplier: 1.5
   zoomFovMultiplier: 0.5
   minOccluderHeight: 0.5
+  contactAngle: 15
 --- !u!114 &1931264173
 MonoBehaviour:
   m_ObjectHideFlags: 0
@@ -46816,6 +46880,21 @@ MonoBehaviour:
     values: 0a0000000a0000000a0000000a0000000a0000000a0000000a000000
     skills: []
   modifiers: []
+--- !u!114 &1931264180
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 1931264160}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 8efaa0d169af73547af38c931bfecd05, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Assembly-CSharp::Improv.Characters.Sight.GazeAwareness
+  checkInterval: 0.2
+  recentSeconds: 10
+  glanceSeconds: 1.5
 --- !u!1 &1935995339
 GameObject:
   m_ObjectHideFlags: 0

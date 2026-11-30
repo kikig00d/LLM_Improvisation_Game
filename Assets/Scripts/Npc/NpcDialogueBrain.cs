@@ -66,6 +66,11 @@ namespace Improv.Npc
         [Tooltip("내가 물은 말을 같은 말로 볼 단어 겹침(자카드). O-020")]
         [SerializeField] float sameQuestionOverlap = 0.5f;
 
+        [Header("보는 방식 (R-034b, O-021 [가정])")]
+        [SerializeField] float meetGazeSeconds = 3f;    // 마주봄: 눈을 붙드는 시간
+        [SerializeField] float glanceGazeSeconds = 1f;  // 흘끔
+        [SerializeField] float downGazeSeconds = 3f;    // 내리깖
+
         // =====================================================================
         // #2. 상태
         // =====================================================================
@@ -75,6 +80,8 @@ namespace Improv.Npc
         RoomPresence roomPresence;   // 없어도 된다. 있으면 지금 방 이름을 프롬프트에 넣는다
         CharacterAnimator characterAnimator;   // 없어도 된다. 있으면 LLM이 고를 때 돌아볼 수 있다
         Improv.Characters.Sight.Vision vision;  // 없어도 된다. 있으면 지금 보이는 사람을 프롬프트에 넣는다 (P-3)
+        Improv.Characters.Sight.SightTarget selfTarget;     // 남의 시선이 나를 향했는지 비교할 내 몸
+        Improv.Characters.Sight.GazeAwareness awareness;    // 없어도 된다. 있으면 나를 보는 시선을 보이는 사람 줄에 붙인다 (R-034a)
         NpcAttention attention;                 // 없어도 된다. 있으면 집중도에 따라 생각하는 노력을 바꾼다 (T-5)
         CharacterAbilities abilities;           // 없어도 된다. 있으면 능력치를 숫자로 프롬프트에 넣는다 (R-031)
         CharacterVitals vitals;                 // 없어도 된다. 있으면 몸 상태를 느낌으로 프롬프트에 넣고, 죽으면 멈춘다 (R-020)
@@ -108,6 +115,8 @@ namespace Improv.Npc
         // 이름 → 그 목소리가 마지막으로 들린 곳. id가 아니라 이름으로 기억하는 것은 일부러다:
         // NPC는 들은 이름만 안다(P-3). 동명이인이면 마지막에 들린 쪽으로 돌아보며 헷갈린다 (F-17).
         readonly Dictionary<string, Vector2> lastHeardFrom = new();
+        // R-034: 들은 순간에 잰 시선 단서. 뜸 들이는 사이 사람이 움직이므로 들은 그 자리에서 재 둔다.
+        readonly Dictionary<SpeechEvent, string> heardGaze = new();
         bool busy;
         int requestTicket;
         int replyChainDepth;   // 지금 만드는 답이 몇 번째 NPC끼리 말인가. 답할 때 Speaker.Say에 넘긴다
@@ -161,6 +170,9 @@ namespace Improv.Npc
                 var notes = new List<string>();
                 if (who != null && who.Appearance.Length > 0) notes.Add(who.Appearance);
                 if (who != null && relations != null && !relations.Has(who.Id)) notes.Add("처음 보는 사람");
+                // R-034a: 그 사람의 시선이 나에게 걸렸으면 사실만 붙인다. 신경 쓸지는 성격대로.
+                string look = awareness != null ? awareness.Describe(target) : "";
+                if (look.Length > 0) notes.Add(look);
                 people.Add(notes.Count > 0 ? $"{other.DisplayName}({string.Join(", ", notes)})" : other.DisplayName);
             }
             return people;
@@ -181,6 +193,8 @@ namespace Improv.Npc
             roomPresence = GetComponent<RoomPresence>();
             characterAnimator = GetComponent<CharacterAnimator>();
             vision = GetComponent<Improv.Characters.Sight.Vision>();
+            selfTarget = GetComponent<Improv.Characters.Sight.SightTarget>();
+            awareness = GetComponent<Improv.Characters.Sight.GazeAwareness>();
             attention = GetComponent<NpcAttention>();
             vitals = GetComponent<CharacterVitals>();
             abilities = GetComponent<CharacterAbilities>();
@@ -368,6 +382,7 @@ namespace Improv.Npc
 
             // 돌아볼지는 여기서 정하지 않는다. 어디서 들렸는지만 기억해 두고, LLM이 고르면 그쪽을 본다 (R-016b).
             lastHeardFrom[speech.SpeakerName] = speech.Origin;
+            heardGaze[speech] = Improv.Characters.Sight.GazeReading.SpeechCue(vision, selfTarget, speech);
             // T-5: 내 이름이 들리면 귀가 쫑긋한다(집중도 오름). 대답할지는 여전히 LLM이 고른다.
             if (attention != null && speech.Text.Contains(speaker.DisplayName)) attention.OnNameCalled();
             pending.Add(speech);
@@ -395,7 +410,10 @@ namespace Improv.Npc
                         // R-032b, R-032d: 들은 말 아래에 단어 뜻(그래프 한 칸)과, 칸에 안 맞으면 이상한 말 메모를 붙인다.
                         // 듣는 쪽도 글자만 받으므로 들린 그대로(○ 섞인 채)를 읽는다(P-1). ○가 든 조각은 사전에 없어 건너뛴다.
                         string note = Bound ? GrammarReader.Annotate(grammar, heard.Text) : "";
-                        string heardLine = $"{heard.SpeakerName}: {heard.Text}" + (note.Length > 0 ? $"\n[사전 메모] {note}" : "");
+                        // R-034: 이름 뒤 괄호는 내 눈에 보인 말한 사람의 시선이다. 안 보였으면 괄호가 없다.
+                        string gaze = heardGaze.TryGetValue(heard, out var g) && g.Length > 0 ? $"({g})" : "";
+                        heardGaze.Remove(heard);
+                        string heardLine = $"{heard.SpeakerName}{gaze}: {heard.Text}" + (note.Length > 0 ? $"\n[사전 메모] {note}" : "");
                         shortTerm.Add((ChatMessage.User(heardLine), heard.Time));
                         depth = Mathf.Min(depth, heard.ChainDepth);
                     }
@@ -502,6 +520,7 @@ namespace Improv.Npc
         class NpcDecision
         {
             public string look_at;   // 돌아볼 사람 이름. 빈 문자열이면 돌아보지 않는다
+            public string gaze;      // 어떻게 볼지 (R-034b): 마주봄, 흘끔, 내리깖, 빈 문자열
             public string say;       // 할 말. 빈 문자열이면 말하지 않는다
             public string remember;  // 집중해서 기억할 짧은 메모. 빈 문자열이면 기억하지 않는다 (R-016d)
             public float attention = -1f;   // 이 일을 얼마나 신경 쓰나 (0~1, T-5). 답에 없으면 -1로 남아 그대로 둔다
@@ -565,12 +584,7 @@ namespace Improv.Npc
                 Debug.Log($"[NPC {speaker.DisplayName}] 집중도 {before:0.00} → {attention.Value:0.00} ({attention.LevelName})", this);
             }
 
-            // 돌아보기 (R-016b). 들은 적 있는 목소리만 찾을 수 있다. 모르는 이름이면 무시한다.
-            if (!string.IsNullOrWhiteSpace(decision.look_at) && characterAnimator != null)
-            {
-                if (lastHeardFrom.TryGetValue(decision.look_at.Trim(), out Vector2 from)) characterAnimator.FaceTowards(from);
-                else Debug.Log($"[NPC {speaker.DisplayName}] 모르는 사람을 보려 함: {decision.look_at}", this);
-            }
+            Look(decision.look_at, decision.gaze);
 
             // 집중해서 기억하기 (R-016d). 고르지 않은 말은 단기 기억과 함께 시간이 지나면 사라진다.
             // 이미 적어 둔 메모와 똑같으면 다시 적지 않는다. 같은 메모가 장기 기억을 채워 다른 기억을 밀어내지 않게.
@@ -612,6 +626,36 @@ namespace Improv.Npc
             if (recentLines.Count > RecentLineCount) recentLines.RemoveAt(0);
             if (line.Contains("?")) RememberAsked(line);
             speaker.Say(line, chainDepth: replyChainDepth);
+        }
+
+        // 돌아보기와 보는 방식 (R-016b, R-034b). 말하기 전에 해서, 말할 때의 시선이 SpeechEvent에 찍힌다.
+        // 보이는 사람이면 눈을 그 사람에게 붙든다. 안 보이면 들은 적 있는 목소리 쪽으로 몸만 돌린다(그 뒤에 보일 수 있다).
+        void Look(string who, string how)
+        {
+            how = (how ?? "").Trim();
+            who = (who ?? "").Trim();
+            if (how == "내리깖" && vision != null) { vision.HoldGazeDown(downGazeSeconds); return; }
+            if (who.Length == 0) return;
+
+            var seen = VisibleBody(who);
+            if (seen != null && vision != null)
+            {
+                bool glance = how == "흘끔";
+                vision.HoldGazeOn(seen, glance ? glanceGazeSeconds : meetGazeSeconds, glance);
+                if (!glance && characterAnimator != null) characterAnimator.FaceTowards(seen.transform.position);
+            }
+            else if (characterAnimator != null && lastHeardFrom.TryGetValue(who, out Vector2 from)) characterAnimator.FaceTowards(from);
+            else Debug.Log($"[NPC {speaker.DisplayName}] 모르는 사람을 보려 함: {who}", this);
+        }
+
+        // 지금 내 눈에 보이는 사람 중 그 이름의 몸. 보이는 사람만 찾는다(P-3).
+        Improv.Characters.Sight.SightTarget VisibleBody(string who)
+        {
+            if (vision == null) return null;
+            vision.CollectVisible(seenBuffer);
+            foreach (var target in seenBuffer)
+                if (target.GetComponent<Speaker>()?.DisplayName == who) return target;
+            return null;
         }
 
         // R-033d: 물은 말을 센다. 단어가 절반 넘게 겹치면 같은 질문을 또 한 것으로 본다(O-020).
@@ -692,7 +736,7 @@ namespace Improv.Npc
             sb.Append("{\"type\":\"object\",\"properties\":{");
             // R-033b: 떠올린 수를 맨 앞에. 서버는 칸 순서대로 쓰게 하므로 먼저 수를 떠올리고 고른 뒤 말을 정한다.
             sb.Append("\"options\":{\"type\":\"array\",\"minItems\":2,\"maxItems\":4,\"items\":{\"type\":\"string\"}},\"pick\":{\"type\":\"integer\"},");
-            sb.Append("\"look_at\":{\"type\":\"string\"},\"meaning\":{\"type\":\"string\"},");
+            sb.Append("\"look_at\":{\"type\":\"string\"},\"gaze\":{\"type\":\"string\",\"enum\":[\"마주봄\",\"흘끔\",\"내리깖\",\"\"]},\"meaning\":{\"type\":\"string\"},");
             sb.Append("\"words\":{\"type\":\"array\",\"maxItems\":").Append(boundMaxWords).Append(",\"items\":{\"type\":\"string\",\"enum\":[");
             for (int i = 0; i < allowed.Count; i++)
                 sb.Append(i > 0 ? "," : "").Append('"').Append(allowed[i].Replace("\\", "\\\\").Replace("\"", "\\\"")).Append('"');
@@ -700,7 +744,7 @@ namespace Improv.Npc
             sb.Append("\"remember\":{\"type\":\"string\"},\"attention\":{\"type\":\"number\"},\"action\":{\"type\":\"string\"},\"target\":{\"type\":\"string\"},");
             sb.Append("\"relation\":{\"type\":\"array\",\"items\":{\"type\":\"object\",\"properties\":{\"who\":{\"type\":\"string\"},\"kind\":{\"type\":\"string\"},\"why\":{\"type\":\"string\"},\"value\":{\"type\":\"integer\"},\"cancels\":{\"type\":\"string\"}},");
             sb.Append("\"required\":[\"who\",\"kind\",\"why\",\"value\",\"cancels\"]}}},");
-            sb.Append("\"required\":[\"options\",\"pick\",\"look_at\",\"meaning\",\"words\",\"remember\",\"attention\",\"action\",\"target\",\"relation\"]}");
+            sb.Append("\"required\":[\"options\",\"pick\",\"look_at\",\"gaze\",\"meaning\",\"words\",\"remember\",\"attention\",\"action\",\"target\",\"relation\"]}");
             return sb.ToString();
         }
 

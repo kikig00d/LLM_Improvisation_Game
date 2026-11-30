@@ -36,6 +36,10 @@ namespace Improv.Characters.Sight
         [Tooltip("바닥에 놓인 운반 오브젝트가 이 높이 이상이면 뒤를 가린다")]
         [SerializeField] float minOccluderHeight = 0.5f;
 
+        [Header("시선 대상 (R-034, O-021 [가정])")]
+        [Tooltip("시선에서 이 각도 안에 든 사람을 '보고 있는 사람'으로 친다 (도)")]
+        [SerializeField] float contactAngle = 15f;
+
         // =====================================================================
         // #2. 상태
         // =====================================================================
@@ -52,6 +56,11 @@ namespace Improv.Characters.Sight
         bool zoomed;
         bool eyesClosed;          // 자는 중 (R-018). 감으면 아무것도 안 보인다
 
+        // R-034b: NPC가 고른 보는 방식. 눈을 잠깐 붙들었다가 시간이 지나면 몸 방향으로 돌아간다.
+        SightTarget heldTarget;   // 붙든 사람. 움직여도 따라 본다
+        bool heldDown;            // 눈을 내리깖
+        float holdUntil;          // 이 게임 시각까지 붙든다. 0이면 붙든 게 없다
+
         readonly List<RaycastHit2D> hitBuffer = new();
         ContactFilter2D solidOnly;
 
@@ -65,6 +74,10 @@ namespace Improv.Characters.Sight
         public float FieldOfView => fieldOfView * (zoomed ? zoomFovMultiplier : 1f);
         public float BackRadius => backRadius;
         public bool EyesClosed => eyesClosed;
+        /// <summary>몸은 두고 눈만 돌린 곁눈인가 (R-034b 흘끔). 몸은 시선을 따라 돌지 않는다.</summary>
+        public bool Sidelong { get; private set; }
+        /// <summary>시선이 아래로 깔렸는가 (R-034b 내리깖). 눈앞에 보는 사람이 없을 때만.</summary>
+        public bool LooksDown => GazeDirection.y < -0.7f && GazeTarget() == null;
 
         // =====================================================================
         // #3. 유니티 생명주기
@@ -87,6 +100,7 @@ namespace Improv.Characters.Sight
 
         void Update()
         {
+            if (holdUntil > 0f) UpdateHeldGaze();
             // MoveTowardsAngle: 359도 → 1도처럼 0을 넘어가도 짧은 쪽으로 돈다. 한 프레임에 turnSpeed × 시간만큼만.
             gazeAngle = Mathf.MoveTowardsAngle(gazeAngle, DesiredAngle(), turnSpeed * Time.deltaTime);
             gazeAngle = Mathf.Repeat(gazeAngle, 360f);
@@ -101,6 +115,45 @@ namespace Improv.Characters.Sight
 
         /// <summary>바라볼 곳을 잊는다. 그 뒤로는 몸이 향한 쪽을 본다.</summary>
         public void ClearLookTarget() => lookTarget = null;
+
+        /// <summary>
+        /// 그 사람에게 눈을 seconds 동안 붙든다 (R-034b 마주봄·흘끔). 눈동자는 빨라서 바로 그쪽을 본다.
+        /// sidelong이면 몸은 그대로 두고 눈만 돌린다(곁눈).
+        /// </summary>
+        public void HoldGazeOn(SightTarget target, float seconds, bool sidelong)
+        {
+            if (target == null) return;
+            heldTarget = target; heldDown = false; Sidelong = sidelong;
+            holdUntil = Time.time + seconds;
+            UpdateHeldGaze();
+            gazeAngle = DesiredAngle();
+        }
+
+        /// <summary>눈을 seconds 동안 아래로 내리깐다 (R-034b 내리깖). 몸이 향한 쪽 발치를 본다.</summary>
+        public void HoldGazeDown(float seconds)
+        {
+            heldTarget = null; heldDown = true; Sidelong = false;
+            holdUntil = Time.time + seconds;
+            UpdateHeldGaze();
+            gazeAngle = DesiredAngle();
+        }
+
+        // 붙든 동안 볼 곳을 매 프레임 다시 잡는다. 시간이 다 되거나 사람이 사라지면 놓는다.
+        void UpdateHeldGaze()
+        {
+            if (Time.time >= holdUntil || (!heldDown && (heldTarget == null || !heldTarget.isActiveAndEnabled)))
+            {
+                holdUntil = 0f; heldTarget = null; heldDown = false; Sidelong = false;
+                lookTarget = null;
+                return;
+            }
+            if (heldDown)
+            {
+                bool right = characterAnimator == null || characterAnimator.FacingRight;
+                lookTarget = EyePosition + new Vector2(right ? 0.4f : -0.4f, -1.5f);
+            }
+            else lookTarget = (Vector2)heldTarget.transform.position + Vector2.up * eyeHeight;   // 상대 눈높이
+        }
 
         /// <summary>멀리 보기 (R-004). 시야가 길고 좁아진다.</summary>
         public void SetZoomed(bool on) => zoomed = on;
@@ -167,6 +220,28 @@ namespace Improv.Characters.Sight
             foreach (var slab in SightBlocker.All)
                 nearest = Mathf.Min(nearest, slab.RayDistance(eye, dir));
             return nearest;
+        }
+
+        /// <summary>
+        /// 지금 내 시선이 향한 사람 (R-034). 시선에서 contactAngle 안이고 내가 볼 수 있는 사람 중 가장 가까운 사람.
+        /// 옆모습이라 한 방향에 둘이 겹치면 앞사람이 걸린다. 말소리(SpeechEvent)와 응시 재기(GazeAwareness)가 모두 이것만 쓴다 (P-2).
+        /// </summary>
+        public SightTarget GazeTarget()
+        {
+            if (eyesClosed) return null;
+            SightTarget best = null;
+            float bestDistance = float.MaxValue;
+            Vector2 eye = EyePosition, dir = GazeDirection;
+            foreach (var target in SightTarget.All)
+            {
+                if (target == self || target.GetComponent<CharacterIdentity>() == null) continue;   // 사람만
+                Vector2 to = (Vector2)target.transform.position + Vector2.up * eyeHeight - eye;     // 상대 눈높이
+                float distance = to.magnitude;
+                if (distance >= bestDistance || Vector2.Angle(dir, to) > contactAngle) continue;
+                if (!CanSee(target)) continue;
+                best = target; bestDistance = distance;
+            }
+            return best;
         }
 
         /// <summary>지금 보이는 대상들. NPC가 LLM에 "보이는 사람"을 넘길 때 쓴다 (P-3).</summary>

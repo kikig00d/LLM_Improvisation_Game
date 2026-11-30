@@ -1,3 +1,4 @@
+using Improv.Characters.Sight;
 using UnityEngine;
 
 namespace Improv.Characters.Speech
@@ -33,8 +34,17 @@ namespace Improv.Characters.Speech
         /// </summary>
         public readonly int ChainDepth;
 
-        public SpeechEvent(Speaker speaker, string text, Vector2 origin, SpeechVolume volume, float time, int chainDepth = 0)
+        // R-034: 말한 순간의 시선. 말한 사람의 눈이 판정한 사실이고(P-2), 듣는 쪽은 자기 눈에 보인 만큼만 읽는다(GazeReading).
+        public readonly SightTarget GazeTarget;   // 그때 바라본 사람. 없으면 null
+        public readonly bool GazeDown;            // 눈을 내리깔고 말했나
+        public readonly bool Sidelong;            // 몸은 두고 곁눈으로 봤나
+
+        public SpeechEvent(Speaker speaker, string text, Vector2 origin, SpeechVolume volume, float time, int chainDepth = 0,
+                           SightTarget gazeTarget = null, bool gazeDown = false, bool sidelong = false)
         {
+            GazeTarget = gazeTarget;
+            GazeDown = gazeDown;
+            Sidelong = sidelong;
             Speaker = speaker;
             SpeakerName = speaker != null ? speaker.DisplayName : "";
             Text = text;
@@ -48,6 +58,6 @@ namespace Improv.Characters.Speech
         /// 같은 사건인데 글만 다른 사본. 멀어서 뭉개져 들린 말(R-014c)을 귀마다 따로 만들 때 쓴다.
         /// 원래 사건은 그대로 두므로, 다른 귀나 말풍선에는 영향이 없다.
         /// </summary>
-        public SpeechEvent WithText(string text) => new(Speaker, text, Origin, Volume, Time, ChainDepth);
+        public SpeechEvent WithText(string text) => new(Speaker, text, Origin, Volume, Time, ChainDepth, GazeTarget, GazeDown, Sidelong);
     }
 }
