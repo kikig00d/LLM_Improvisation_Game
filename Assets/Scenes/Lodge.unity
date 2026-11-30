@@ -5259,6 +5259,11 @@ MonoBehaviour:
   meetGazeSeconds: 3
   glanceGazeSeconds: 1
   downGazeSeconds: 3
+  gazeMemorySeconds: 3
+  gazeWakeCooldown: 20
+  strangerUneasy: 0.15
+  unfriendlyBelow: 40
+  aloneUneasy: 0.1
 --- !u!114 &285436538
 MonoBehaviour:
   m_ObjectHideFlags: 0
@@ -5596,6 +5601,7 @@ MonoBehaviour:
   checkInterval: 0.2
   recentSeconds: 10
   glanceSeconds: 1.5
+  noticeSeconds: 1
 --- !u!1 &288491801
 GameObject:
   m_ObjectHideFlags: 0
@@ -35131,6 +35137,11 @@ MonoBehaviour:
   meetGazeSeconds: 3
   glanceGazeSeconds: 1
   downGazeSeconds: 3
+  gazeMemorySeconds: 3
+  gazeWakeCooldown: 20
+  strangerUneasy: 0.15
+  unfriendlyBelow: 40
+  aloneUneasy: 0.1
 --- !u!114 &1235027955
 MonoBehaviour:
   m_ObjectHideFlags: 0
@@ -35468,6 +35479,7 @@ MonoBehaviour:
   checkInterval: 0.2
   recentSeconds: 10
   glanceSeconds: 1.5
+  noticeSeconds: 1
 --- !u!1 &1246059759
 GameObject:
   m_ObjectHideFlags: 0
@@ -40865,6 +40877,7 @@ MonoBehaviour:
   checkInterval: 0.2
   recentSeconds: 10
   glanceSeconds: 1.5
+  noticeSeconds: 1
 --- !u!1 &1578874500
 GameObject:
   m_ObjectHideFlags: 0
@@ -46523,6 +46536,11 @@ MonoBehaviour:
   meetGazeSeconds: 3
   glanceGazeSeconds: 1
   downGazeSeconds: 3
+  gazeMemorySeconds: 3
+  gazeWakeCooldown: 20
+  strangerUneasy: 0.15
+  unfriendlyBelow: 40
+  aloneUneasy: 0.1
 --- !u!114 &1931264162
 MonoBehaviour:
   m_ObjectHideFlags: 0
@@ -46895,6 +46913,7 @@ MonoBehaviour:
   checkInterval: 0.2
   recentSeconds: 10
   glanceSeconds: 1.5
+  noticeSeconds: 1
 --- !u!1 &1935995339
 GameObject:
   m_ObjectHideFlags: 0

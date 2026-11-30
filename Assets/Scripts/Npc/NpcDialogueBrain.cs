@@ -71,6 +71,17 @@ namespace Improv.Npc
         [SerializeField] float glanceGazeSeconds = 1f;  // 흘끔
         [SerializeField] float downGazeSeconds = 3f;    // 내리깖
 
+        [Header("시선 받기 (R-034d, O-021 [가정])")]
+        [Tooltip("집중도 '보통' 이상이면 이보다 오래 나를 본 시선을 단기 기억에 사실로 적는다(긴장). 곁눈 흘끔은 짧아도 적는다")]
+        [SerializeField] float gazeMemorySeconds = 3f;
+        [Tooltip("집중도 '높음'(예민)이면 시선에 깨어나 생각한다. 같은 사람 때문에 다시 깨기까지의 최소 간격(게임 초)")]
+        [SerializeField] float gazeWakeCooldown = 20f;
+        [Tooltip("보이는 사람 중 친하지 않은(처음 보거나 호감이 아래 값 미만) 사람이 있으면 평소 집중도에 더하는 몫")]
+        [SerializeField] float strangerUneasy = 0.15f;
+        [SerializeField] int unfriendlyBelow = 40;
+        [Tooltip("아무도 안 보이면(혼자) 평소 집중도에 더하는 몫")]
+        [SerializeField] float aloneUneasy = 0.1f;
+
         // =====================================================================
         // #2. 상태
         // =====================================================================
@@ -95,6 +106,8 @@ namespace Improv.Npc
         float firstThinkAt = -1f;               // 처음 생각할 게임 시각. -1이면 이미 했다
         float nextSelfThinkAt;                  // 이 게임 시각 전에는 혼자 생각을 시작하지 않는다
         float noticeTimer;
+        float uneasyTimer;
+        readonly Dictionary<Improv.Characters.Sight.SightTarget, float> gazeWokeAt = new();   // 시선에 깬 시각 (사람마다)
         readonly Dictionary<int, float> lastSeenAt = new();   // 사람 id → 마지막으로 본 게임 시각
         readonly List<string> noticed = new();
         readonly List<Improv.Characters.Sight.SightTarget> seenBuffer = new();
@@ -244,6 +257,7 @@ namespace Improv.Npc
         void OnEnable()
         {
             hearing.Heard += OnHeard;
+            if (awareness != null) { awareness.Noticed += OnWatched; awareness.Ended += OnWatchEnded; }
             if (vitals != null) vitals.Died += OnDied;
             if (actions != null) actions.ActionFinished += OnActionFinished;
         }
@@ -251,6 +265,7 @@ namespace Improv.Npc
         void OnDisable()
         {
             hearing.Heard -= OnHeard;
+            if (awareness != null) { awareness.Noticed -= OnWatched; awareness.Ended -= OnWatchEnded; }
             if (vitals != null) vitals.Died -= OnDied;
             if (actions != null) actions.ActionFinished -= OnActionFinished;
         }
@@ -312,6 +327,14 @@ namespace Improv.Npc
                 NoticePeople(silent: false);
             }
 
+            // R-034d: 예민하게 만드는 상황(친하지 않은 사람 곁, 혼자)이면 평소 집중도가 잠시 오른다.
+            uneasyTimer -= Time.deltaTime;
+            if (uneasyTimer <= 0f && attention != null)
+            {
+                uneasyTimer = 1f;
+                attention.SetUneasy(asleep ? 0f : Uneasiness());
+            }
+
             // 몸 상태가 새로 나빠지면 한 번 생각한다 (배고파졌다, 지쳤다).
             feelingCheckTimer -= Time.deltaTime;
             if (feelingCheckTimer <= 0f && vitals != null)
@@ -334,6 +357,58 @@ namespace Improv.Npc
         }
 
         void OnActionFinished(string result) => RequestThink($"방금 한 일: {result}");
+
+        // =====================================================================
+        // #3b. 시선 받기 (R-034d)
+        // 예민함은 집중도로 잰다. 낮음: 시선은 생각할 때 보이는 만큼만. 보통(긴장): 오래 머문 시선을 기억에 적는다.
+        // 높음(예민): 쳐다보는 것만으로 깨어나 생각한다. 어떻게 받아들일지는 여전히 LLM이 고른다 (R-016b).
+        // =====================================================================
+
+        float Uneasiness()
+        {
+            if (vision == null) return 0f;
+            vision.CollectVisible(seenBuffer);
+            bool anyone = false;
+            foreach (var target in seenBuffer)
+            {
+                var who = target.GetComponent<CharacterIdentity>();
+                if (who == null || target.GetComponent<Speaker>() == null) continue;
+                anyone = true;
+                bool unfriendly = relations == null || !relations.Has(who.Id) || relations.Get(who.Id).Affinity(Time.time) < unfriendlyBelow;
+                if (unfriendly) return strangerUneasy;
+            }
+            return anyone ? 0f : aloneUneasy;
+        }
+
+        static string NameOf(Improv.Characters.Sight.SightTarget target)
+        {
+            var who = target != null ? target.GetComponent<Speaker>() : null;
+            return who != null ? who.DisplayName : null;
+        }
+
+        void OnWatched(Improv.Characters.Sight.SightTarget watcher)
+        {
+            if (attention == null || attention.Current != NpcAttention.Level.High) return;
+            if (sleep != null && sleep.IsAsleep) return;
+            string name = NameOf(watcher);
+            if (name == null) return;
+            if (gazeWokeAt.TryGetValue(watcher, out float last) && Time.time - last < gazeWakeCooldown) return;
+            gazeWokeAt[watcher] = Time.time;
+            // 이름 뒤 조사 없이 쓴다(받침을 모름). 사실만 적고 뜻은 붙이지 않는다.
+            RequestThink($"{name}, 나를 쳐다보고 있다");
+        }
+
+        void OnWatchEnded(Improv.Characters.Sight.SightTarget watcher, float seconds, bool sidelong)
+        {
+            if (attention == null || attention.Current == NpcAttention.Level.Low) return;
+            bool glance = sidelong && seconds < gazeMemorySeconds;
+            if (!glance && seconds < gazeMemorySeconds) return;
+            string name = NameOf(watcher);
+            if (name == null) return;
+            string what = glance ? $"{name}, 곁눈으로 나를 흘끔 봤다" : $"{name}, 나를 {Mathf.RoundToInt(seconds)}초 동안 봤다";
+            shortTerm.Add((ChatMessage.User($"(본 것) {what}"), Time.time));
+            Debug.Log($"[NPC {speaker.DisplayName}] 시선 기억: {what}", this);
+        }
 
         // 보이는 사람을 훑어 "새로 눈에 들어온 사람"을 찾는다. 사람은 이름이 아니라 id로 센다 (F-17).
         void NoticePeople(bool silent)

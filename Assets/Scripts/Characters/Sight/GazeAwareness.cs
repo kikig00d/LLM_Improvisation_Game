@@ -30,6 +30,8 @@ namespace Improv.Characters.Sight
         {
             public float start, end;   // 게임 시각. end는 끝났을 때만
             public bool sidelong;      // 한 번이라도 곁눈이었나
+            public bool told;          // Noticed를 이미 알렸나
+            public bool oneSided;      // 내가 마주 보지 않는 사이에 본 적이 있나. 눈맞춤만이면 대화 중이라 "누가 날 본다"가 아니다
         }
 
         Vision eyes;
@@ -40,14 +42,19 @@ namespace Improv.Characters.Sight
         readonly Dictionary<SightTarget, Look> recent = new();   // 방금 끝난 시선
         readonly List<SightTarget> scratch = new();
 
+        /// <summary>어떤 시선이 알아챌 만해졌다(곁눈이거나 noticeSeconds를 넘김). 시선 하나에 한 번, 내가 마주 보지 않을 때만. R-034d</summary>
+        public event System.Action<SightTarget> Noticed;
+        /// <summary>알아챈 시선이 끝났다: 누가, 몇 초 동안, 곁눈이었나. R-034d</summary>
+        public event System.Action<SightTarget, float, bool> Ended;
+
         /// <summary>지금 나를 보고 있는 사람들 (내 눈에 보이는 사람만).</summary>
         public IEnumerable<SightTarget> Watchers
         {
-            get { foreach (var pair in watching) if (Noticed(pair.Value, Time.time)) yield return pair.Key; }
+            get { foreach (var pair in watching) if (IsNoticed(pair.Value, Time.time)) yield return pair.Key; }
         }
 
         // 곁눈(일부러 고른 흘끔)이거나 충분히 오래 봤을 때만 "알아챈 시선"이다
-        bool Noticed(Look look, float until) => look.sidelong || until - look.start >= noticeSeconds;
+        bool IsNoticed(Look look, float until) => look.sidelong || until - look.start >= noticeSeconds;
 
         // =====================================================================
         // #3. 유니티 생명주기
@@ -79,12 +86,19 @@ namespace Improv.Characters.Sight
                         recent.Remove(body);
                     }
                     look.sidelong |= other.Sidelong;
+                    look.oneSided |= eyes.GazeTarget() != body;
+                    if (!look.told && look.oneSided && IsNoticed(look, Time.time))
+                    {
+                        look.told = true;
+                        Noticed?.Invoke(body);
+                    }
                 }
                 else if (watching.TryGetValue(body, out var ended))
                 {
                     ended.end = Time.time;
                     watching.Remove(body);
                     recent[body] = ended;
+                    if (ended.told) Ended?.Invoke(body, ended.end - ended.start, ended.sidelong);
                 }
             }
 
@@ -106,14 +120,14 @@ namespace Improv.Characters.Sight
         public string Describe(SightTarget other)
         {
             if (other == null) return "";
-            if (watching.TryGetValue(other, out var look) && Noticed(look, Time.time))
+            if (watching.TryGetValue(other, out var look) && IsNoticed(look, Time.time))
             {
                 int seconds = Mathf.Max(1, Mathf.RoundToInt(Time.time - look.start));
                 bool mutual = eyes.GazeTarget() == other;
                 string how = mutual ? "눈이 마주친 채 " : look.sidelong ? "곁눈으로 " : "";
                 return $"{how}나를 보고 있음, {seconds}초째";
             }
-            if (recent.TryGetValue(other, out var past) && Noticed(past, past.end))
+            if (recent.TryGetValue(other, out var past) && IsNoticed(past, past.end))
             {
                 float length = past.end - past.start;
                 if (past.sidelong && length < glanceSeconds) return "방금 나를 흘끔 봤음";
