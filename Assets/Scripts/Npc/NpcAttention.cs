@@ -44,6 +44,7 @@ namespace Improv.Npc
 
         float value;
         float baseline = 0.3f;
+        float uneasy;   // 지금 상황이 더하는 몫 (R-034d). 낯선 사람 곁, 혼자 있음. 두뇌가 정한다
 
         public float Value => value;
         public float Baseline => baseline;
@@ -58,7 +59,9 @@ namespace Improv.Npc
             // 지수 감쇠: 매 프레임 "평소와의 차이"에 같은 비율을 곱해 줄인다. 반감기마다 차이가 절반이 된다.
             // Time.deltaTime은 게임 시간이라 멈추면 그대로, 빨리 감으면 빨리 식는다 (GameClock).
             float keep = Mathf.Pow(0.5f, Time.deltaTime / Mathf.Max(0.01f, halfLifeSeconds));
-            value = baseline + (value - baseline) * keep;
+            // 돌아가는 곳은 "평소 + 상황 몫"이다. 낯선 사람 곁에서는 덜 풀린다 (R-034d)
+            float rest = Mathf.Clamp01(baseline + uneasy);
+            value = rest + (value - rest) * keep;
         }
 
         // =====================================================================
@@ -71,6 +74,9 @@ namespace Improv.Npc
             baseline = Mathf.Clamp01(baselineAttention);
             value = baseline;
         }
+
+        /// <summary>지금 상황이 평소 집중도에 더하는 몫. 예민하게 만드는 상황이면 쉽게 집중한다 (R-034d).</summary>
+        public void SetUneasy(float amount) => uneasy = Mathf.Clamp01(amount);
 
         /// <summary>LLM이 고른 집중도. 이 사건을 얼마나 신경 쓰는가.</summary>
         public void Set(float attention) => value = Mathf.Clamp01(attention);

@@ -26,6 +26,8 @@ namespace Improv.Player
 
         Speaker speaker;
         Hearing hearing;
+        Improv.Characters.Sight.Vision eyes;        // 말한 사람의 시선을 읽는 내 눈 (R-034)
+        Improv.Characters.Sight.SightTarget body;   // 그 시선이 나였는지 비교할 내 몸
         InputAction talkAction;
         Behaviour[] controlsToPause;   // 대화 중에 끌 플레이어 조작들
 
@@ -37,6 +39,8 @@ namespace Improv.Player
         {
             speaker = GetComponent<Speaker>();
             hearing = GetComponent<Hearing>();
+            eyes = GetComponent<Improv.Characters.Sight.Vision>();
+            body = GetComponent<Improv.Characters.Sight.SightTarget>();
             talkAction = InputSystem.actions?.FindAction(talkActionName);
 
             // E-003: 대화창이 열린 동안 꺼 둘 조작. 키보드로 글자를 치는 동안 WASD로 걷거나 E로 상호작용하면 안 된다.
@@ -84,7 +88,10 @@ namespace Improv.Player
         void OnHeard(SpeechEvent speech)
         {
             bool isSelf = speech.Speaker == speaker;
-            window.AddHistory(isSelf ? selfLabel : speech.SpeakerName, speech.Text, isSelf);
+            // R-034: NPC와 같은 판정으로, 내 눈에 보인 말한 사람의 시선을 이름 옆에 붙인다 (P-1).
+            string gaze = isSelf ? "" : Improv.Characters.Sight.GazeReading.SpeechCue(eyes, body, speech);
+            string who = isSelf ? selfLabel : gaze.Length > 0 ? $"{speech.SpeakerName}({gaze})" : speech.SpeakerName;
+            window.AddHistory(who, speech.Text, isSelf);
         }
 
         void PauseControls() => SetControls(false);
