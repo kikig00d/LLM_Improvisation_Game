@@ -29,7 +29,8 @@ namespace Improv.UI
         [SerializeField] int fillTimeoutSeconds = 90;
 
         const string EmptyChoice = "(빈칸)";
-        const string BondAuto = "(맡김)";
+        const string BondNone = "(없음)";
+        const string BondAnyone = "(누구든)";
 
         // =====================================================================
         // #2. 상태
@@ -52,6 +53,8 @@ namespace Improv.UI
         readonly List<(Behaviour b, bool wasEnabled)> pausedControls = new();
 
         public bool IsOpen { get; private set; }
+        bool opened;            // 이번 판에 한 번 열었다
+        readonly List<string> bondWithChoices = new();   // ⑧ '누구와' 보기: 이 판의 프리셋 NPC + 채우기 NPC 중 한 명
 
         // =====================================================================
         // #3. 유니티 생명주기
@@ -72,7 +75,7 @@ namespace Improv.UI
                 enabled = false;
                 return;
             }
-            randomButton.clicked += () => { if (busy) return; PersonaDice.All(draft, tables, templates, takenNames, takenJobs, rng); openDial = null; Rebuild(); };
+            randomButton.clicked += () => { if (busy) return; PersonaDice.All(draft, tables, templates, takenNames, takenJobs, bondWithChoices, rng); openDial = null; Rebuild(); };
             llmButton.clicked += () => { if (!busy) _ = FillWithLlm(); };   // _ = : 기다리지 않고 던져 둔다 (결과는 함수 안에서 처리)
             startButton.clicked += Confirm;
             overlay.style.display = DisplayStyle.None;
@@ -82,13 +85,23 @@ namespace Improv.UI
         {
             if (player == null) player = FindFirstObjectByType<PlayerPersona>();
             generator = CastGenerator.Instance;
-            // 생성기가 플레이어를 기다릴 때만 연다. 메이킹을 끈 판에서는 창이 뜨지 않는다.
-            if (generator == null || player == null || !generator.WaitingForPlayer) return;
+        }
+
+        // 생성기가 플레이어를 기다리기 시작하면 연다. 판 구성 창(R-035)이 먼저 끝나야 하므로 Start가 아니라 매 프레임 본다.
+        // 메이킹을 끈 판에서는 창이 뜨지 않는다.
+        void Update()
+        {
+            if (opened || generator == null || player == null || !generator.WaitingForPlayer) return;
+            opened = true;
             tables = generator.Tables;
             templates = generator.Templates;
             draft = player.Draft;
             draft.EnsureShape(tables, templates);
-            generator.Taken(takenNames, takenJobs);
+            generator.Taken(takenNames, takenJobs);   // 이 판의 프리셋 NPC가 맡은 이름·직업은 보기에서 뺀다
+            bondWithChoices.Clear();
+            bondWithChoices.AddRange(generator.PresetNames);
+            if (generator.FillerCount > 0) bondWithChoices.Add(PersonaDraft.AnyFiller);
+            if (!bondWithChoices.Contains(draft.bondWith)) draft.bondWith = "";
             Open();
         }
 
@@ -127,7 +140,7 @@ namespace Improv.UI
             PersonaDice.Required(draft, tables, templates, takenNames, takenJobs, rng);
             var identity = player.GetComponent<CharacterIdentity>();
             var member = draft.ToMember(tables, templates, identity != null ? identity.Id : 0);
-            Debug.Log($"[메이킹] {string.Join(" ", PersonaDraft.Sentences(member))} / 지난 일: {string.Join(" / ", member.personal.ConvertAll(PastFormat.Line))} / 인연: {(member.bond == "" ? "맡김" : member.bond)}", this);
+            Debug.Log($"[메이킹] {string.Join(" ", PersonaDraft.Sentences(member))} / 지난 일: {string.Join(" / ", member.personal.ConvertAll(PastFormat.Line))} / 인연: {(member.bond == "" ? "없음" : $"{member.bond}({(member.bondWith == "" ? "누구든" : member.bondWith)})")}", this);
             Close();
             player.Confirm(member);   // 생성기가 이것을 기다리고 있다
         }
@@ -226,11 +239,14 @@ namespace Improv.UI
             }
             Dice(r, () => { for (int i = 0; i < draft.beliefs.Length; i++) draft.beliefs[i] = ""; for (int i = 0; i < draft.beliefs.Length; i++) PersonaDice.Belief(draft, tables, i, rng); });
 
+            // R-035a: 비우면 인연이 없다. 코드가 멋대로 붙이지 않는다. 상대는 이 판에 넣은 사람 안에서만.
             r = Row("⑧");
-            Text(r, "산장에 온 사람 중 한 명은 내");
-            Drop(r, tables.lightPasts.ConvertAll(p => p.title), null, draft.bond, v => draft.bond = v, BondAuto);
+            Text(r, "산장에 온");
+            Drop(r, bondWithChoices, null, draft.bondWith, v => draft.bondWith = v, BondAnyone);
+            Text(r, "은(는) 내");
+            Drop(r, tables.lightPasts.ConvertAll(p => p.title), null, draft.bond, v => draft.bond = v, BondNone);
             Text(r, "이다.");
-            Dice(r, () => PersonaDice.Bond(draft, tables, rng));
+            Dice(r, () => PersonaDice.Bond(draft, tables, bondWithChoices, rng));
 
             AddAbilities();
 

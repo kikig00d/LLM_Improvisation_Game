@@ -51,11 +51,13 @@ namespace Improv.Npc.Generation
             if (pool.Count > 0) d.beliefs[index] = pool[rng.Next(pool.Count)];
         }
 
-        public static void Bond(PersonaDraft d, CharacterTables t, Random rng)
+        // R-035a: 주사위로 맡기면 인연 없음도 보기 중 하나다. 상대는 '누구와' 보기(withChoices) 안에서만.
+        public static void Bond(PersonaDraft d, CharacterTables t, List<string> withChoices, Random rng)
         {
             var pool = t.lightPasts.ConvertAll(p => p.title);
-            pool.Add("");   // 생성기에 맡기기도 보기 중 하나다
+            pool.Add("");
             d.bond = Other(pool, d.bond, rng);
+            d.bondWith = d.bond == "" || withChoices == null || withChoices.Count == 0 ? "" : withChoices[rng.Next(withChoices.Count)];
         }
 
         /// <summary>개인 서사 한 줄. 어떻게·왜는 가끔 비운다 (모든 일에 까닭이 붙지는 않는다).</summary>
@@ -121,7 +123,7 @@ namespace Improv.Npc.Generation
         }
 
         /// <summary>답안지 전체를 새로 굴린다 ("모두 무작위").</summary>
-        public static void All(PersonaDraft d, CharacterTables t, MakingTemplates m, ICollection<string> takenNames, ICollection<string> takenJobs, Random rng)
+        public static void All(PersonaDraft d, CharacterTables t, MakingTemplates m, ICollection<string> takenNames, ICollection<string> takenJobs, List<string> bondWith, Random rng)
         {
             Gender(d, rng);
             Name(d, t, takenNames, rng);
@@ -141,7 +143,7 @@ namespace Improv.Npc.Generation
                 d.personal[i] = new PersonalLine();
                 if (i < lines) Line(d.personal[i], m, rng);
             }
-            d.bond = "";
+            Bond(d, t, bondWith, rng);   // 모두 맡기면 인연도 주사위로 (R-035a)
             Abilities(d, t, rng);
         }
 

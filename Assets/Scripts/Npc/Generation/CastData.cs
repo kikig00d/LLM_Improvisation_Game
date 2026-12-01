@@ -31,7 +31,8 @@ namespace Improv.Npc.Generation
         public bool isPlayer;
         public string family = "";                          // 집에서의 자리 ("두 아이의 아버지")
         public readonly List<PastEvent> personal = new();   // 개인 서사. 주어는 "나"
-        public string bond = "";                            // 산장의 누군가와 바라는 인연 (lightPasts title). 빈칸이면 생성기가 고른다
+        public string bond = "";                            // 산장의 누군가와 바라는 인연 (lightPasts title). 빈칸이면 인연 없음 (R-035a)
+        public string bondWith = "";                        // 그 인연의 상대 (PersonaDraft.bondWith와 같은 뜻)
         public string profileOverride;                      // 프리셋 NPC처럼 표 없이 시트 글만 있는 사람의 소개
     }
 

@@ -55,7 +55,11 @@ namespace Improv.Npc.Generation
         public string[] traits = new string[0];
         public string[] beliefs = new string[0];
         public PersonalLine[] personal = new PersonalLine[0];
-        public string bond = "";              // ⑧ 산장의 누군가와의 인연. CharacterTables.lightPasts의 title, 빈칸이면 생성기가 고른다
+        public string bond = "";              // ⑧ 산장의 누군가와의 인연. CharacterTables.lightPasts의 title. 빈칸이면 인연 없음 (R-035a)
+        // ⑧ 누구와. 빈칸이면 이 판의 NPC 누구든, AnyFiller면 채우기 NPC 중 하나, 아니면 그 프리셋 NPC 이름.
+        // [NonSerialized]: LLM 빈칸 채우기에 보내지 않는다(이 판에 누가 있는지 LLM은 모른다).
+        [NonSerialized] public string bondWith = "";
+        public const string AnyFiller = "채우기 NPC 중 한 명";
         // ⑨ 능력치와 기능 (R-031c). [NonSerialized]: JSON으로 LLM에 보내지 않는다(빈칸 채우기는 글 칸만). set이 꺼져 있으면 시작할 때 주사위로.
         [NonSerialized] public Improv.Characters.AbilityScores abilities = new();
 
@@ -102,6 +106,7 @@ namespace Improv.Npc.Generation
                 arrival = arrival,
                 family = MakingTemplates.Gendered(family, IsFemale),
                 bond = bond,
+                bondWith = bondWith ?? "",
                 isPlayer = true,
                 attention = 0.3f,
                 abilities = abilities.Clone(),
