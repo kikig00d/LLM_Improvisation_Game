@@ -10,7 +10,9 @@ using UnityEngine;
 namespace Improv.Npc
 {
     /// <summary>
-    /// NPC의 행동 실행자 (계획서 T-6). LLM이 고른 행동(가기, 줍기, 내려놓기, 먹기, 자기)을 같은 몸·같은 손으로 해낸다.
+    /// NPC의 행동 실행자 (계획서 T-6). LLM이 고른 행동(가기, 따라가기, 멈추기, 줍기, 내려놓기, 먹기, 자기)을 같은 몸·같은 손으로 해낸다.
+    /// - 행동은 조종기 단추다 (R-036). 영혼(LLM)은 몸을 직접 조종하지 않고, 지금 누를 수 있는 단추와 대상 목록에서 고른다.
+    ///   새 행동은 #5b의 단추 표에 한 줄 더 꽂는다.
     /// - 무엇을 할지는 LLM이 고른다(R-016b). 여기는 "어떻게"만 한다: 걸어가고, 줍고, 먹는다.
     /// - 갈 수 있는 곳은 NPC가 인지한 것뿐이다 (P-3, 사용자 결정 2026-11-25):
     ///   방 이름과 침대(산장에 사니 안다), 지금 보이는 사람·물건, 그리고 전에 본 자리를 기억하는 사람·물건.
@@ -34,7 +36,7 @@ namespace Improv.Npc
         [SerializeField] float roomEnterMargin = 0.4f;
 
         // 행동 이름. LLM이 JSON의 action에 이 중 하나를 쓴다.
-        public const string Go = "가기", PickUp = "줍기", Drop = "내려놓기", Eat = "먹기", Sleep = "자기", None = "없음";
+        public const string Go = "가기", Follow = "따라가기", Halt = "멈추기", PickUp = "줍기", Drop = "내려놓기", Eat = "먹기", Sleep = "자기", None = "없음";
         public const string BedName = "침대";
 
         // =====================================================================
@@ -50,7 +52,7 @@ namespace Improv.Npc
             public SightTarget target;
         }
 
-        enum Step { None, Going, PickingUp, Eating, Chewing, Sleeping }   // Chewing: 주운 음식을 입에 가져가는 중(연출 대기)
+        enum Step { None, Going, Following, PickingUp, Eating, Chewing, Sleeping }   // Chewing: 주운 음식을 입에 가져가는 중(연출 대기)
 
         NpcNavigator navigator;
         CharacterInteractor interactor;
@@ -68,6 +70,8 @@ namespace Improv.Npc
         Step step;
         string stepLabel;           // "거실로 가는 중" 같은 지금 하는 일
         Seen itemTarget;            // 줍기·먹기의 대상 물건
+        Seen followTarget;          // 따라가는 사람
+        float followLostTime;       // 따라가는 사람이 안 보인 지 몇 초
         Bed bedTarget;
         bool eatAfterPickUp;
         bool starting;              // Execute 안에서 바로 끝난 행동인가 (이미 거기 있음, 어디 있는지 모름 등)
@@ -82,6 +86,17 @@ namespace Improv.Npc
         /// <summary>행동이 끝나면 결과 문장과 함께 알린다. 두뇌가 다음 할 일을 생각한다.</summary>
         public event Action<string> ActionFinished;
 
+        // 조종기 단추 하나 (R-036). C로 치면 이름 + 함수 포인터 몇 개를 묶은 구조체다.
+        class Button
+        {
+            public string name;
+            public string help;                 // LLM에 보일 한 줄 설명
+            public Func<bool> available;        // 지금 누를 수 있나 (몸 상태로만 판정)
+            public Func<List<string>> targets;  // 고를 수 있는 대상. null이면 대상을 받지 않는다
+            public Action<string> run;
+        }
+        List<Button> buttons;
+
         // =====================================================================
         // #3. 유니티 생명주기
         // =====================================================================
@@ -95,6 +110,7 @@ namespace Improv.Npc
             vitals = GetComponent<CharacterVitals>();
             sleep = GetComponent<CharacterSleep>();
             speaker = GetComponent<Speaker>();
+            buttons = BuildButtons();
         }
 
         void OnDisable()
@@ -117,6 +133,7 @@ namespace Improv.Npc
 
             if (step == Step.None || step == Step.Chewing) return;   // Chewing은 RetryEat가 마무리한다
             if (navigator.Status == NpcNavigator.State.Failed) { Finish($"{stepLabel}였지만 {navigator.FailReason}"); return; }
+            if (step == Step.Following) { KeepFollowing(); return; }
             if (navigator.Status != NpcNavigator.State.Arrived) return;
 
             // 도착했다. 단계에 따라 마무리한다.
@@ -188,7 +205,11 @@ namespace Improv.Npc
         {
             action = (action ?? "").Trim();
             target = (target ?? "").Trim();
-            if (action.Length == 0 || action == None) return;
+            if (action.Length == 0 || action == None) return;   // 없음: 하던 일을 계속한다 (따라가던 중이면 계속 따라간다)
+            var button = buttons.Find(b => b.name == action);
+            // 스키마가 목록 밖을 막지만, 묶지 않은 서버나 그 사이 바뀐 몸 상태에 대비해 한 번 더 본다.
+            if (button == null) { LastResult = $"'{action}'은(는) 할 수 없는 행동이다"; Debug.Log($"[NPC {speaker?.DisplayName}] 행동 결과: {LastResult}", this); return; }
+            if (!button.available()) { LastResult = $"지금은 {action}을(를) 할 수 없다"; Debug.Log($"[NPC {speaker?.DisplayName}] 행동 결과: {LastResult}", this); return; }
             if (sleep != null && sleep.IsAsleep && action != Sleep) sleep.WakeUp();   // 무엇을 하려면 먼저 일어난다
 
             navigator.Stop();
@@ -199,22 +220,105 @@ namespace Improv.Npc
             Debug.Log($"[NPC {speaker?.DisplayName}] 행동: {action} {target}", this);
 
             starting = true;
-            try
-            {
-                switch (action)
-                {
-                    case Go: StartGo(target); break;
-                    case PickUp: StartPickUp(target, eat: false); break;
-                    case Eat:
-                        if (interactor.Held != null && interactor.Held.GetComponent<Food>() != null) { EatHeld(); break; }
-                        StartPickUp(target.Length > 0 ? target : FirstKnownFood(), eat: true);
-                        break;
-                    case Drop: DropHeld(); break;
-                    case Sleep: StartSleep(); break;
-                    default: Report($"'{action}'은(는) 할 수 없는 행동이다"); break;
-                }
-            }
+            try { button.run(target); }
             finally { starting = false; }
+        }
+
+        // =====================================================================
+        // #5b. 조종기 단추 표 (R-036, R-036a)
+        // 판정(available)은 몸 상태만 본다. 할지 말지는 LLM이 고른다 (R-016b).
+        // =====================================================================
+
+        List<Button> BuildButtons() => new()
+        {
+            new Button { name = Go, help = "그곳까지 한 번 걸어가서 멈춘다. 가서 기다리기", available = () => true, targets = GoTargets, run = StartGo },
+            new Button { name = Follow, help = "그 사람이 움직이는 대로 계속 따라다닌다. 따라오라는 말에 맞는 단추. 다른 단추를 누르면 그친다", available = () => KnownNames(person: true).Count > 0, targets = () => KnownNames(person: true), run = StartFollow },
+            new Button { name = Halt, help = "하던 일을 그만두고 그 자리에 선다", available = () => step != Step.None, targets = null, run = _ => Report("그 자리에 멈춰 섰다") },
+            new Button { name = PickUp, help = "물건을 주워 손에 든다", available = () => interactor.Held == null && KnownNames(person: false).Count > 0, targets = () => KnownNames(person: false), run = t => StartPickUp(t, eat: false) },
+            new Button { name = Drop, help = "손에 든 것을 발치에 내려놓는다", available = () => interactor.Held != null, targets = null, run = _ => DropHeld() },
+            new Button { name = Eat, help = "손에 든 음식이나 아는 음식을 먹는다", available = () => HoldingFood() || interactor.Held == null && KnownNames(person: false, food: true).Count > 0, targets = () => HoldingFood() ? null : KnownNames(person: false, food: true), run = StartEat },
+            new Button { name = Sleep, help = "침대에 가서 잔다", available = () => sleep != null && FindBed() != null, targets = null, run = _ => StartSleep() },
+        };
+
+        bool HoldingFood() => interactor.Held != null && interactor.Held.GetComponent<Food>() != null;
+
+        void StartEat(string target)
+        {
+            if (HoldingFood()) { EatHeld(); return; }
+            StartPickUp(target.Length > 0 ? target : FirstKnownFood(), eat: true);
+        }
+
+        List<string> GoTargets()
+        {
+            var list = new List<string>();
+            foreach (var room in Room.All) list.Add(room.DisplayName);
+            if (FindBed() != null) list.Add(BedName);
+            list.AddRange(KnownNames(person: true));
+            list.AddRange(KnownNames(person: false));
+            return list;
+        }
+
+        // 기억 속 사람이나 물건 이름 (같은 이름은 한 번만). P-3: 본 것만.
+        List<string> KnownNames(bool person, bool food = false)
+        {
+            var list = new List<string>();
+            foreach (var s in memory.Values)
+            {
+                if (s.target == null || s.isPerson != person || list.Contains(s.name)) continue;
+                if (food && s.target.GetComponent<Food>() == null) continue;
+                list.Add(s.name);
+            }
+            return list;
+        }
+
+        /// <summary>지금 누를 수 있는 단추 이름들 (없음 포함). 두뇌가 JSON 스키마의 enum으로 쓴다.</summary>
+        public List<string> AvailableButtonNames()
+        {
+            var list = new List<string>();
+            foreach (var b in buttons) if (b.available()) list.Add(b.name);
+            list.Add(None);
+            return list;
+        }
+
+        /// <summary>지금 누를 수 있는 단추들이 받는 대상 이름 전부 (빈 문자열 포함). 스키마의 target enum.</summary>
+        public List<string> AvailableTargetNames()
+        {
+            var list = new List<string> { "" };
+            foreach (var b in buttons)
+            {
+                if (!b.available() || b.targets == null) continue;
+                var t = b.targets();
+                if (t == null) continue;
+                foreach (var n in t) if (!list.Contains(n)) list.Add(n);
+            }
+            return list;
+        }
+
+        void StartFollow(string target)
+        {
+            var seen = Recall(target);
+            if (seen == null || !seen.isPerson) { Report($"{target}이(가) 어디 있는지 모른다"); return; }
+            followTarget = seen;
+            followLostTime = 0f;
+            Begin(Step.Following, $"{target}을(를) 따라가는 중");
+            navigator.GoTo(() => LivePosition(seen), personStopDistance);
+        }
+
+        // 따라가기는 도착해도 끝나지 않는다. 상대가 멀어지면 다시 걷는다. 놓치면(LivePosition null) 길찾기가 실패로 끝낸다.
+        void KeepFollowing()
+        {
+            if (navigator.Status != NpcNavigator.State.Arrived) return;
+            if (LivePosition(followTarget) is not Vector2 p) { Finish($"{followTarget.name}을(를) 놓쳤다"); return; }
+            Vector2 feet = motor.FeetPosition;
+            // 따라가는 사람은 서 있는 동안 상대를 눈으로 좇는다. 안 그러면 상대가 등 뒤로 지나갈 때 시야(P-1)에서 놓친다 (M18 시험).
+            // 안 보이면 마지막으로 본 쪽을 보다가, 잠시 뒤 반대쪽을 돌아본다 (상대가 몸을 지나쳐 등 뒤로 간 경우).
+            bool seeing = vision != null && vision.CanSee(followTarget.target);
+            followLostTime = seeing ? 0f : followLostTime + Time.deltaTime;
+            if (GetComponent<CharacterAnimator>() is CharacterAnimator anim) anim.FaceTowards(followLostTime > 0.5f ? 2f * feet - p : p);
+            // 마지막으로 본 곳에 와서 돌아봐도 한동안 안 보이면 놓친 것이다. 계속 서 있지 않고 결과를 알린다 (LLM이 다음 수를 고른다).
+            if (followLostTime > 1.5f && Mathf.Abs(p.y - feet.y) <= 1f && Mathf.Abs(p.x - feet.x) <= personStopDistance + 0.6f) { Finish($"{followTarget.name}을(를) 놓쳤다"); return; }
+            if (Mathf.Abs(p.y - feet.y) > 1f || Mathf.Abs(p.x - feet.x) > personStopDistance + 0.6f)
+                navigator.GoTo(() => LivePosition(followTarget), personStopDistance);
         }
 
         void StartGo(string target)
@@ -390,11 +494,16 @@ namespace Improv.Npc
         public string DescribeForPrompt()
         {
             var sb = new StringBuilder();
-            sb.Append("갈 수 있는 곳: ");
-            var places = new List<string>();
-            foreach (var room in Room.All) places.Add(room.DisplayName);
-            if (FindBed() != null) places.Add(BedName);
-            sb.AppendLine(string.Join(", ", places));
+            // R-036: 지금 누를 수 있는 단추와 그 대상만 보인다.
+            sb.AppendLine("지금 누를 수 있는 단추 (action에 이름, target에 대상):");
+            foreach (var b in buttons)
+            {
+                if (!b.available()) continue;
+                var t = b.targets?.Invoke();
+                sb.AppendLine(t != null && t.Count > 0 ? $"- {b.name}: {b.help}. 대상: {string.Join(", ", t)}" : $"- {b.name}: {b.help}. 대상 없음");
+            }
+            // 없음은 "하던 일을 계속"이다. 따라가는 중에 "가만히"로 읽고 고르면 계속 따라가 버려서(M18 시험) 지금 하는 일을 적어 준다.
+            sb.AppendLine(step == Step.None ? $"- {None}: 가만히 있는다. 대상 없음" : $"- {None}: 지금 하던 일({stepLabel})을 그대로 계속한다. 그만두려면 {Halt}. 대상 없음");
 
             var known = new List<string>();
             var counted = new Dictionary<string, int>();

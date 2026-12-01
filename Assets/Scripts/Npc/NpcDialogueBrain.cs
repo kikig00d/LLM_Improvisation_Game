@@ -527,7 +527,7 @@ namespace Improv.Npc
                         // R-032c: 서버가 사전 밖 단어를 내지 못하게 스키마로 묶는다. 속뜻까지 쓰니 답 길이를 넉넉히.
                         options ??= new LlmRequestOptions();
                         options.MaxTokens = Mathf.Max(options.MaxTokens, boundMinTokens);
-                        options.JsonSchema = grammarSchema;
+                        options.JsonSchema = WithButtons(grammarSchema);
                     }
                     Debug.Log($"[NPC {speaker.DisplayName}] 집중도 {attentionValue:0.00}({attentionLevel}): 기억 {lines}줄, 생각 {options?.ReasoningEffort ?? "기본"}", this);
 
@@ -599,7 +599,7 @@ namespace Improv.Npc
             public string say;       // 할 말. 빈 문자열이면 말하지 않는다
             public string remember;  // 집중해서 기억할 짧은 메모. 빈 문자열이면 기억하지 않는다 (R-016d)
             public float attention = -1f;   // 이 일을 얼마나 신경 쓰나 (0~1, T-5). 답에 없으면 -1로 남아 그대로 둔다
-            public string action;    // 할 행동: 가기, 줍기, 내려놓기, 먹기, 자기, 없음 (T-6)
+            public string action;    // 누를 조종기 단추 이름 (R-036). 없음이면 하던 일을 계속
             public string target;    // 행동의 대상 이름 (방, 사람, 물건)
             public RelationChange[] relation;   // 달라진 마음들 (I-12). 대부분 비어 있다
             public string meaning;   // 묶은 답의 속뜻 (R-032c). 남에게 안 들린다
@@ -816,11 +816,28 @@ namespace Improv.Npc
             for (int i = 0; i < allowed.Count; i++)
                 sb.Append(i > 0 ? "," : "").Append('"').Append(allowed[i].Replace("\\", "\\\\").Replace("\"", "\\\"")).Append('"');
             sb.Append("]}},");
-            sb.Append("\"remember\":{\"type\":\"string\"},\"attention\":{\"type\":\"number\"},\"action\":{\"type\":\"string\"},\"target\":{\"type\":\"string\"},");
+            sb.Append("\"remember\":{\"type\":\"string\"},\"attention\":{\"type\":\"number\"},").Append(ActionField);   // 단추 enum은 부를 때 WithButtons가 끼운다
             sb.Append("\"relation\":{\"type\":\"array\",\"items\":{\"type\":\"object\",\"properties\":{\"who\":{\"type\":\"string\"},\"kind\":{\"type\":\"string\"},\"why\":{\"type\":\"string\"},\"value\":{\"type\":\"integer\"},\"cancels\":{\"type\":\"string\"}},");
             sb.Append("\"required\":[\"who\",\"kind\",\"why\",\"value\",\"cancels\"]}}},");
             sb.Append("\"required\":[\"options\",\"pick\",\"look_at\",\"gaze\",\"meaning\",\"words\",\"remember\",\"attention\",\"action\",\"target\",\"relation\"]}");
             return sb.ToString();
+        }
+
+        // R-036: 단추와 대상을 지금 누를 수 있는 것으로 묶는다. 몸 상태가 늘 바뀌어서 부를 때마다 끼운다.
+        string WithButtons(string schema)
+        {
+            if (actions == null) return schema;
+            return schema.Replace(ActionField, $"\"action\":{Enum(actions.AvailableButtonNames())},\"target\":{Enum(actions.AvailableTargetNames())},");
+        }
+
+        const string ActionField = "\"action\":{\"type\":\"string\"},\"target\":{\"type\":\"string\"},";
+
+        static string Enum(List<string> values)
+        {
+            var sb = new StringBuilder("{\"type\":\"string\",\"enum\":[");
+            for (int i = 0; i < values.Count; i++)
+                sb.Append(i > 0 ? "," : "").Append('"').Append(values[i].Replace("\\", "\\\\").Replace("\"", "\\\"")).Append('"');
+            return sb.Append("]}").ToString();
         }
 
         // 묶은 답의 단어들을 한 줄로. 서버가 이미 막지만 한 번 더 사전으로 거르고(다른 서버로 바꿨을 때 대비),

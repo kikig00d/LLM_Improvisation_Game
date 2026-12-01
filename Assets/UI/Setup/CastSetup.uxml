@@ -1,0 +1,20 @@
+<!--
+  판 구성 창 (GDD R-035). 메이킹 창과 같은 모양(Making.uss)을 쓰고, 목록은 CastSetupWindow가 코드로 만든다.
+  ui-solid 클래스: 이 위의 클릭은 뒤의 월드로 넘어가지 않는다 (UiPointer).
+-->
+<ui:UXML xmlns:ui="UnityEngine.UIElements">
+    <Style src="../Making/Making.uss" />
+    <ui:VisualElement name="setup-overlay" class="making-overlay ui-solid">
+        <ui:VisualElement class="making-window">
+            <ui:VisualElement class="making-header">
+                <ui:Label class="making-title" text="이번 판의 사람들" />
+                <ui:Label class="making-subtitle" text="채우기 NPC는 무작위로 만듭니다. 프리셋 NPC는 미리 써 둔 사람을 한 명씩 넣습니다." />
+            </ui:VisualElement>
+            <ui:ScrollView name="setup-form" class="making-form" />
+            <ui:VisualElement class="making-footer">
+                <ui:Label name="setup-status" class="making-status" />
+                <ui:Button name="next-button" class="footer-button start-button" text="다음" />
+            </ui:VisualElement>
+        </ui:VisualElement>
+    </ui:VisualElement>
+</ui:UXML>

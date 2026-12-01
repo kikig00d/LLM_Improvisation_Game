@@ -19,7 +19,9 @@ namespace Improv.Npc.Generation
     /// "프리셋 쓰기"를 켜면 1~4를 건너뛰고 미리 써 둔 판(CastPreset)을 바로 끼운다. 시험할 때 로딩을 없애려고.
     /// 이 컴포넌트를 끄면 NPC는 씬에 연결된 손으로 쓴 시트를 그대로 쓴다.
     /// "플레이어 메이킹"을 켜면 먼저 플레이어가 메이킹 창에서 자기 캐릭터를 다 쓸 때까지 기다리고, NPC를 그 사람에 맞춰 만든다 (GDD R-029).
-    /// 플레이어와 NPC 한 명 사이에 가벼운 인연을 하나 쓴다. 프리셋을 써도 이 과거만은 새로 쓴다.
+    /// 플레이어와 NPC 사이의 인연은 플레이어가 ⑧에서 정했을 때만 쓴다(R-035a). 프리셋 NPC와의 인연도 이때 새로 쓴다.
+    /// "판 구성 창"을 켜면(R-035) 메이킹보다 먼저 판 구성 창이 뜨고, 채우기 NPC 수와 프리셋 NPC를 플레이어가 따로 고른다.
+    /// 프리셋 NPC가 앞자리 몸에, 채우기 NPC가 그 뒤 몸에 들어가고 남는 몸은 산장에서 빠진다.
     /// </summary>
     [DefaultExecutionOrder(-50)]
     public class CastGenerator : MonoBehaviour
@@ -45,6 +47,11 @@ namespace Improv.Npc.Generation
         [SerializeField] bool playerMaking = true;
         [SerializeField] PlayerPersona player;
         [SerializeField] MakingTemplates makingTemplates;
+        [Header("판 구성 (R-035)")]
+        [Tooltip("켜면 판을 시작할 때 판 구성 창을 띄워 채우기 NPC 수와 프리셋 NPC를 고른다. 끄면 위의 usePreset/preset대로 한다")]
+        [SerializeField] bool castSetup = true;
+        [Tooltip("판 구성 창에서 고를 수 있는 프리셋들. 들어 있는 시트가 모두 보기로 나온다")]
+        [SerializeField] List<CastPreset> presetLibrary = new();
 
         // =====================================================================
         // #2. 상태
@@ -70,6 +77,42 @@ namespace Improv.Npc.Generation
         readonly List<NpcCharacterSheet> sheets = new();
         CastMember playerMember;   // 메이킹으로 만든 플레이어. cast(NPC 목록)에는 넣지 않는다
 
+        // R-035: 이번 판의 구성. 프리셋 NPC가 npcs 앞자리, 채우기 NPC가 그 뒤다.
+        readonly List<NpcCharacterSheet> runPresets = new();
+        int fillerCount;
+        int presetCount;           // 앞자리 몇 명이 프리셋인가 (몸을 고른 뒤 정해진다)
+        bool setupDone;
+
+        /// <summary>판 구성 창이 떠 있어야 하는 동안 true.</summary>
+        public bool WaitingForSetup { get; private set; }
+        /// <summary>고를 수 있는 NPC 수의 상한 = 씬에 있는 NPC 몸 수 (R-035 [가정]).</summary>
+        public int BodyCount => npcs.Count;
+        /// <summary>이번 판의 채우기 NPC 수 (판 구성을 마친 뒤).</summary>
+        public int FillerCount => fillerCount;
+        /// <summary>이번 판의 프리셋 NPC 이름들 (판 구성을 마친 뒤). 메이킹 ⑧의 '누구와' 보기.</summary>
+        public List<string> PresetNames => runPresets.ConvertAll(s => s.displayName);
+        /// <summary>판 구성 창을 처음 열 때의 값. 예전 설정(usePreset)과 같게 둔다.</summary>
+        public int DefaultFillers => UsingPreset ? 0 : npcs.Count;
+        public List<NpcCharacterSheet> DefaultPresets => UsingPreset ? preset.sheets.FindAll(s => s != null) : new List<NpcCharacterSheet>();
+
+        /// <summary>판 구성 창의 프리셋 보기: 등록된 프리셋들의 시트 전부 (같은 시트는 한 번).</summary>
+        public List<NpcCharacterSheet> PresetChoices()
+        {
+            var list = new List<NpcCharacterSheet>();
+            foreach (var p in presetLibrary)
+                if (p != null) foreach (var s in p.sheets) if (s != null && !list.Contains(s)) list.Add(s);
+            return list;
+        }
+
+        /// <summary>판 구성 창의 "다음". 합이 몸 수를 넘으면 프리셋을 먼저 채우고 채우기 수를 줄인다.</summary>
+        public void ConfirmSetup(int fillers, List<NpcCharacterSheet> chosen)
+        {
+            runPresets.Clear();
+            foreach (var s in chosen) if (s != null && runPresets.Count < npcs.Count) runPresets.Add(s);
+            fillerCount = Mathf.Clamp(fillers, 0, npcs.Count - runPresets.Count);
+            setupDone = true;
+        }
+
         // 과거 하나를 쓸 두 사람과 종류. (C의 작은 struct)
         struct Link
         {
@@ -94,6 +137,14 @@ namespace Improv.Npc.Generation
             npcs.RemoveAll(n => n == null);
             if (playerMaking && player != null && makingTemplates == null)
                 Debug.LogError("[CastGenerator] makingTemplates(MakingTemplates)가 비어 있어 플레이어 메이킹을 건너뜁니다.", this);
+            if (castSetup)
+            {
+                // R-035: 판 구성 창이 고를 때까지 아무도 듣고 말하지 않는다.
+                foreach (var npc in npcs) npc.enabled = false;
+                WaitingForSetup = true;
+                return;
+            }
+            ConfirmSetup(DefaultFillers, DefaultPresets);   // 창 없이: 예전 설정 그대로
             if (UsingPreset && !Making) return;   // 프리셋은 기다릴 것이 없어 두뇌를 끄지 않는다
             // 시트가 나오기 전에 NPC가 말을 듣고 답하지 않게 두뇌를 꺼 둔다.
             foreach (var npc in npcs) npc.enabled = false;
@@ -111,7 +162,23 @@ namespace Improv.Npc.Generation
         async Awaitable Start()
         {
             if (!enabled) return;
-            if (UsingPreset && !Making) { ApplyPreset(preset.sheets, new System.Random(seed != 0 ? seed : Environment.TickCount)); return; }
+            if (castSetup)
+            {
+                int pausedStep = PauseClock();   // 고르는 동안 시간은 멈춘다
+                try { while (!setupDone) await Awaitable.NextFrameAsync(destroyCancellationToken); }
+                catch (OperationCanceledException) { return; }
+                ResumeClock(pausedStep);
+                WaitingForSetup = false;
+                if (Making) WaitingForPlayer = true;   // 이제 메이킹 창이 뜬다
+            }
+            TrimBodies();
+            if (fillerCount == 0 && !Making)
+            {
+                // 프리셋만이고 메이킹도 없으면 LLM이 쓸 과거가 없다. 로딩 없이 바로 끼운다.
+                ApplyPreset(PresetMembers(), new System.Random(seed != 0 ? seed : Environment.TickCount));
+                foreach (var npc in npcs) npc.enabled = true;
+                return;
+            }
             int resumeStep = PauseClock();
             try
             {
@@ -121,21 +188,20 @@ namespace Improv.Npc.Generation
                     while (!player.Ready) await Awaitable.NextFrameAsync(destroyCancellationToken);
                     WaitingForPlayer = false;
                     playerMember = player.Member;
-                    IsGenerating = true;
-                    Status = "산장에 사람들이 모이는 중...";
                 }
+                IsGenerating = true;
+                Status = "산장에 사람들이 모이는 중...";
 
                 UsedSeed = seed != 0 ? seed : Math.Max(1, Environment.TickCount & 0x7fffffff);
                 var rng = new System.Random(UsedSeed);   // 같은 씨드면 같은 순서로 같은 값이 나온다
                 Debug.Log($"[캐스트] 씨드 {UsedSeed}. 같은 사람들을 다시 보려면 CastGenerator의 seed에 이 값을 넣는다.", this);
 
-                // 프리셋: NPC는 손으로 쓴 판 그대로, 플레이어와의 과거만 새로 쓴다. 생성: NPC를 플레이어에 맞춰 새로 만든다.
-                List<NpcCharacterSheet> presetCopies = null;
-                if (UsingPreset) presetCopies = PresetMembers();
-                else BuildMembers(rng);
+                // 프리셋 NPC(앞자리)는 손으로 쓴 판 그대로, 채우기 NPC(뒷자리)는 새로 만든다 (R-035).
+                var presetCopies = PresetMembers();
+                BuildMembers(rng);
                 var links = new List<Link>();
-                var playerLink = PickPlayerLink(rng, adjustAge: !UsingPreset);   // NPC끼리의 과거보다 먼저: 짝의 나이를 맞출 수 있게
-                if (!UsingPreset) links.AddRange(PickLinks(rng));
+                var playerLink = PickPlayerLink(rng);   // NPC끼리의 과거보다 먼저: 짝의 나이를 맞출 수 있게
+                links.AddRange(PickLinks(rng));
                 if (playerLink.HasValue) links.Add(playerLink.Value);
 
                 var client = llm.CreateClient();
@@ -147,19 +213,16 @@ namespace Improv.Npc.Generation
                     pasts.Add(await PastWriter.WriteAsync(client, Member(link.a), Member(link.b), link.kind, link.heavy, link.yearsAgo, options, destroyCancellationToken));
                 }
 
-                if (presetCopies != null)
+                for (int i = 0; i < presetCopies.Count; i++) AddPasts(presetCopies[i], cast[i], includePlayer: true);
+                if (presetCopies.Count > 0) ApplyPreset(presetCopies, rng);
+                for (int i = presetCount; i < cast.Count; i++)
                 {
-                    for (int i = 0; i < cast.Count; i++) AddPasts(presetCopies[i], cast[i], includePlayer: true);
-                    ApplyPreset(presetCopies, rng);
+                    var m = cast[i];
+                    var sheet = BuildSheet(m, includePlayer: true);
+                    sheets.Add(sheet);
+                    m.brain.ApplySheet(sheet);
+                    ApplyAbilities(m.brain, m.abilities);
                 }
-                else
-                    foreach (var m in cast)
-                    {
-                        var sheet = BuildSheet(m, includePlayer: true);
-                        sheets.Add(sheet);
-                        m.brain.ApplySheet(sheet);
-                        ApplyAbilities(m.brain, m.abilities);
-                    }
                 // 플레이어 몫의 판본은 플레이어만 안다. 관계도 창의 '나' 칸에서 읽는다.
                 foreach (var p in pasts)
                     if (playerMember != null && p.a == playerMember) player.AddMemory(PastFormat.Memory(p.b.name, p.heavy, p.versionA));
@@ -179,23 +242,37 @@ namespace Improv.Npc.Generation
         // #4. 코드가 고르는 부분 (같은 씨드 → 같은 결과)
         // =====================================================================
 
+        // 몸을 고른다 (R-035): 프리셋 NPC가 앞자리, 채우기 NPC가 그 뒤, 남는 몸은 산장에서 뺀다.
+        void TrimBodies()
+        {
+            presetCount = Mathf.Min(runPresets.Count, npcs.Count);
+            fillerCount = Mathf.Clamp(fillerCount, 0, npcs.Count - presetCount);
+            int keep = presetCount + fillerCount;
+            for (int i = keep; i < npcs.Count; i++) npcs[i].gameObject.SetActive(false);
+            if (keep < npcs.Count) Debug.Log($"[캐스트] 이번 판은 프리셋 {presetCount}명 + 채우기 {fillerCount}명. 남는 몸 {npcs.Count - keep}개는 뺍니다.", this);
+            npcs.RemoveRange(keep, npcs.Count - keep);
+        }
+
+        // 채우기 NPC (R-035): 플레이어 시트의 영향은 받지 않고, 이름·배경·하나뿐인 직업이 겹치지 않게만 한다.
         void BuildMembers(System.Random rng)
         {
-            // 플레이어처럼 이 생성기가 만들지 않는 사람의 이름과는 겹치지 않게 한다.
+            // 플레이어처럼 이 생성기가 만들지 않는 사람, 그리고 프리셋 NPC의 이름과는 겹치지 않게 한다.
             var usedNames = new HashSet<string>();
             foreach (var who in CharacterIdentity.All)
                 if (!npcs.Exists(n => n.gameObject == who.gameObject)) usedNames.Add(who.DisplayName);
+            foreach (var s in runPresets) usedNames.Add(s.displayName);
             var usedChildhoods = new HashSet<Background>();
             var usedAdulthoods = new HashSet<Background>();
-            // NPC는 플레이어에 맞춘다: 플레이어와 같은 배경은 되도록 피하고, 하나뿐인 직업(산장 관리인)은 절대 겹치지 않게 (R-029).
             if (playerMember != null)
             {
                 if (playerMember.childhood != null) usedChildhoods.Add(playerMember.childhood);
                 if (playerMember.adulthood != null) usedAdulthoods.Add(playerMember.adulthood);
             }
+            foreach (var s in runPresets) if (JobOf(s.publicProfile) is Background job) usedAdulthoods.Add(job);
 
-            foreach (var brain in npcs)
+            for (int i = presetCount; i < npcs.Count; i++)
             {
+                var brain = npcs[i];
                 var m = new CastMember { brain = brain };
                 var identity = brain.GetComponent<CharacterIdentity>();
                 m.id = identity != null ? identity.Id : -1;
@@ -240,12 +317,13 @@ namespace Improv.Npc.Generation
 
         // 겹치는 과거: 모두 하나 이상, 그중 하나는 짙게 (사용자 결정 2026-11-25).
         // 순서를 섞어 앞의 두 사람이 짙은 과거를 갖고, 나머지는 앞사람 중 하나와 가벼운 인연을 갖는다.
+        // R-035: 채우기 NPC끼리만 정한다. 프리셋 NPC는 손으로 쓴 과거를 이미 갖고 있다.
         List<Link> PickLinks(System.Random rng)
         {
             var links = new List<Link>();
-            if (cast.Count < 2) return links;
+            if (cast.Count - presetCount < 2) return links;
             var order = new List<int>();
-            for (int i = 0; i < cast.Count; i++) order.Add(i);
+            for (int i = presetCount; i < cast.Count; i++) order.Add(i);
             order = Shuffled(order, rng);
 
             int a0 = order[0], b0 = order[1];
@@ -267,28 +345,31 @@ namespace Improv.Npc.Generation
 
         CastMember Member(int index) => index < 0 ? playerMember : cast[index];
 
-        // 플레이어와 NPC 한 명의 가벼운 인연 (사용자 2026-11-26: 하나 이상, 짙은 원한은 NPC끼리만).
-        // 플레이어가 인연의 종류를 골랐으면(⑧) 그것으로, 안 골랐으면 생성기가 고른다.
-        Link? PickPlayerLink(System.Random rng, bool adjustAge)
+        // 플레이어와 NPC 한 명의 가벼운 인연. 짙은 원한은 NPC끼리만.
+        // R-035a: 플레이어가 ⑧에서 종류를 정했을 때만(직접 고름, 주사위, 모두 무작위). 비우면 인연이 없다.
+        // 코드나 LLM이 멋대로 인연을 붙이지 않는다. '누구와'가 비면 이 판의 NPC 누구든, 정했으면 그 사람 안에서만.
+        Link? PickPlayerLink(System.Random rng)
         {
-            if (playerMember == null || cast.Count == 0) return null;   // Link?: 값이 없을 수도 있는 struct (C라면 포인터 + NULL)
-            var kind = string.IsNullOrWhiteSpace(playerMember.bond) ? null : tables.lightPasts.Find(p => p.title == playerMember.bond);
-            var fitting = new List<int>();
-            for (int i = 0; i < cast.Count; i++) if (kind == null || Fits(kind, -1, i)) fitting.Add(i);
-            int b;
-            if (fitting.Count > 0) b = fitting[rng.Next(fitting.Count)];
-            else
+            if (playerMember == null || cast.Count == 0 || string.IsNullOrWhiteSpace(playerMember.bond)) return null;   // Link?: 값이 없을 수도 있는 struct (C라면 포인터 + NULL)
+            var kind = tables.lightPasts.Find(p => p.title == playerMember.bond);
+            if (kind == null) { Debug.LogWarning($"[캐스트] 인연 '{playerMember.bond}'이(가) 표에 없어 쓰지 않습니다.", this); return null; }
+            string with = playerMember.bondWith ?? "";
+            var who = new List<int>();
+            for (int i = 0; i < cast.Count; i++)
+                if (with == "" || (with == PersonaDraft.AnyFiller ? i >= presetCount : cast[i].name == with)) who.Add(i);
+            if (who.Count == 0) { Debug.LogWarning($"[캐스트] 인연의 상대 '{with}'이(가) 이 판에 없어 쓰지 않습니다.", this); return null; }
+            var fitting = who.FindAll(i => Fits(kind, -1, i));
+            int b = fitting.Count > 0 ? fitting[rng.Next(fitting.Count)] : who[rng.Next(who.Count)];
+            if (fitting.Count == 0)
             {
-                // 동창처럼 나이가 맞아야 하는 인연인데 맞는 NPC가 없다. 생성 중이면 그 NPC의 나이를 플레이어에 맞춘다.
-                b = rng.Next(cast.Count);
-                if (adjustAge)
+                // 동창처럼 나이가 맞아야 하는 인연인데 맞는 NPC가 없다. 채우기 NPC면 나이를 플레이어에 맞춘다.
+                if (b >= presetCount)
                 {
                     int gap = kind.maxAgeGap;
                     cast[b].age = Mathf.Clamp(playerMember.age + rng.Next(-gap, gap + 1), tables.ageRange.x, tables.ageRange.y);
                 }
                 else Debug.LogWarning($"[캐스트] '{kind.title}'에 나이가 맞는 프리셋 NPC가 없어 {cast[b].name}과(와) 그대로 씁니다.", this);
             }
-            kind ??= Pick(tables.lightPasts, rng, p => Fits(p, -1, b));
             return new Link { a = -1, b = b, heavy = false, kind = kind, yearsAgo = YearsAgo(kind, -1, b, rng) };
         }
 
@@ -296,12 +377,10 @@ namespace Improv.Npc.Generation
         List<NpcCharacterSheet> PresetMembers()
         {
             var copies = new List<NpcCharacterSheet>();
-            int count = Mathf.Min(npcs.Count, preset.sheets.Count);
-            for (int i = 0; i < count; i++)
+            for (int i = 0; i < presetCount; i++)
             {
-                if (preset.sheets[i] == null) continue;
-                var copy = Instantiate(preset.sheets[i]);
-                copy.name = preset.sheets[i].name;
+                var copy = Instantiate(runPresets[i]);
+                copy.name = runPresets[i].name;
                 copies.Add(copy);
                 var identity = npcs[i].GetComponent<CharacterIdentity>();
                 // 손으로 쓴 소개("54세 남자. 직업은 산장 관리인. …")에서 나이와 성별만 읽는다. 나머지는 글 그대로 LLM에 준다.
@@ -317,10 +396,8 @@ namespace Improv.Npc.Generation
         /// <summary>프리셋 NPC가 이미 맡은 이름과 직업. 메이킹 창의 보기에서 뺀다 (생성할 때는 NPC가 플레이어를 피하므로 빈다).</summary>
         public void Taken(ICollection<string> names, ICollection<string> jobs)
         {
-            if (!UsingPreset) return;
-            foreach (var s in preset.sheets)
+            foreach (var s in runPresets)
             {
-                if (s == null) continue;
                 names.Add(s.displayName);
                 foreach (var a in tables.adulthoods) if ((s.publicProfile ?? "").Contains($"직업은 {a.title}")) jobs.Add(a.title);
             }
@@ -389,10 +466,8 @@ namespace Improv.Npc.Generation
         void ApplyPreset(List<NpcCharacterSheet> source, System.Random rng)
         {
             int count = Mathf.Min(npcs.Count, source.Count);
-            if (source.Count != npcs.Count)
-                Debug.LogWarning($"[캐스트] 프리셋의 시트 수({source.Count})와 NPC 수({npcs.Count})가 다릅니다. 앞에서부터 {count}명만 끼웁니다.", this);
             var sb = new StringBuilder();
-            sb.AppendLine($"[캐스트] 프리셋 '{preset.name}'을(를) 씁니다 (NPC는 생성 안 함)");
+            sb.AppendLine($"[캐스트] 프리셋 NPC {count}명을 씁니다 (생성 안 함)");
             for (int i = 0; i < count; i++)
             {
                 var sheet = source[i];
@@ -404,7 +479,13 @@ namespace Improv.Npc.Generation
                 ApplyAbilities(npcs[i], scores);
                 sb.AppendLine($"- {npcs[i].name} ← {sheet.displayName}: {sheet.publicProfile}");
             }
-            foreach (string truth in preset.truths) sb.AppendLine($"* 진실: {truth}");
+            // 고른 시트가 든 프리셋의 진실만 찍는다 (월드 데이터, LLM에는 안 감).
+            var libraries = new List<CastPreset>(presetLibrary);
+            if (preset != null) libraries.Add(preset);
+            var printed = new HashSet<CastPreset>();
+            foreach (var lib in libraries)
+                if (lib != null && printed.Add(lib) && runPresets.Exists(s => lib.sheets.Contains(s)))
+                    foreach (string truth in lib.truths) sb.AppendLine($"* 진실: {truth}");
             Debug.Log(sb.ToString(), this);
         }
 
@@ -499,7 +580,7 @@ namespace Improv.Npc.Generation
         [ContextMenu("만든 판을 프리셋으로 저장")]
         void SavePreset()
         {
-            if (UsingPreset) { Debug.LogWarning("[캐스트] 프리셋으로 시작한 판은 다시 저장하지 않습니다.", this); return; }
+            if (presetCount > 0) { Debug.LogWarning("[캐스트] 프리셋 NPC가 섞인 판은 다시 저장하지 않습니다.", this); return; }
             if (sheets.Count == 0 || pasts.Count == 0) { Debug.LogWarning("[캐스트] 아직 만든 판이 없습니다. 프리셋을 끄고 Play한 뒤, 생성이 끝나면 고르세요.", this); return; }
             const string parent = "Assets/Data/Characters";
             string folder = $"{parent}/Cast_{UsedSeed}";
