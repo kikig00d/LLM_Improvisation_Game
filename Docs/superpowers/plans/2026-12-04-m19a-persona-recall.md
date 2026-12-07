@@ -2,6 +2,8 @@
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
+**상태:** 구현 전, 사용자 검토 대기 (2026-12-07). 게임 방향을 바꿀 수 있어 멈춰 둠.
+
 **Goal:** 손으로 쓴 경찰 한 명이 들은 말에서 옛 기억을 떠올리고, 두 페르소나가 다툰 뒤 타협한 감정대로 말하고 움직이는지 본다.
 
 **Architecture:** 계산은 순수 C# 클래스 `PersonaRecall`이 맡는다(유니티 없이 예시 숫자로 시험). `NpcDialogueBrain`은 말을 들은 차례에만 검색하고, 떠오른 것이 있으면 그 차례의 LLM 요청에만 글 한 덩이와 JSON 두 칸(`voices`, `settle`)을 더한다. LLM 호출 수는 그대로다(P-4).
